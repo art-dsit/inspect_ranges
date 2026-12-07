@@ -123,7 +123,9 @@ class SampleHandle:
     """Driver-side VMM-process liveness (`_runtime.up.vmm_liveness`), injected by whichever path constructed the handle (provider, oracle attach, the build's proof boot); the oracle's `alive()` reads it. `None` means the seam is absent (unit fixtures) and `alive()` refuses."""
 
 
-def ensure_pulled(spec: "RangeSpec", *, image_cache: Path) -> None:
+def ensure_pulled(
+    spec: "RangeSpec", *, image_cache: Path, images_on_host: bool = False
+) -> None:
     """The implicit resolve-verify-fetch at init (Journey B): once per distinct sandbox config, before the eval UI comes up, with docker-pull-shaped progress; the warm path costs one spec hash plus artifact-presence checks and zero network. Failures surface as inspect's clean prerequisite refusals (the coded message, never a traceback) and abort the run before any sample starts."""
     from .._build.recipes import default_recipe_cache
     from .._dist.errors import DistError
@@ -138,12 +140,16 @@ def ensure_pulled(spec: "RangeSpec", *, image_cache: Path) -> None:
             build_cache=default_build_cache(),
             recipe_cache=default_recipe_cache(),
             progress=display,
+            images_on_host=images_on_host,
         )
         # the catalog tier: images outside the build closure (the attacker's
         # default `attack`, bare-name goldens) pull the same implicit way, so
         # a clean machine's first eval needs no explicit pull verbs
         pulled_images = ensure_images_available(
-            spec, image_cache=image_cache, progress=display
+            spec,
+            image_cache=image_cache,
+            progress=display,
+            images_on_host=images_on_host,
         )
     except DistError as error:
         display.close()
@@ -276,9 +282,16 @@ class ProviderRuntime:
         if cached is not None:
             return cached
         spec = resolver()
-        ensure_pulled(spec, image_cache=self.image_cache)
+        ensure_pulled(
+            spec,
+            image_cache=self.image_cache,
+            images_on_host=self.backend_separated,
+        )
         spec, realized_sections, consumed = apply_build_manifest(
-            spec, image_cache=self.image_cache, build_cache=default_build_cache()
+            spec,
+            image_cache=self.image_cache,
+            build_cache=default_build_cache(),
+            images_on_host=self.backend_separated,
         )
         backings = realized_backings(consumed) if consumed else {}
         plan = resolve_plan(
@@ -302,6 +315,7 @@ class ProviderRuntime:
         if cid_base is None:
             return PlanOptions(
                 image_cache=self.image_cache,
+                images_on_host=self.backend_separated,
                 evidence_capture=evidence_capture,
                 probe_segments=probe_segments,
                 realized_sections=realized_sections,
@@ -310,6 +324,7 @@ class ProviderRuntime:
             )
         return PlanOptions(
             image_cache=self.image_cache,
+            images_on_host=self.backend_separated,
             cid_base=cid_base,
             evidence_capture=evidence_capture,
             probe_segments=probe_segments,

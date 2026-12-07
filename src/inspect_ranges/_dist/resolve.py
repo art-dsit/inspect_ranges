@@ -307,6 +307,7 @@ def ensure_build_available(
     build_cache: Path,
     recipe_cache: Path,
     progress: "ProgressFn | None" = None,
+    images_on_host: bool = False,
 ) -> PullReport | None:
     """The provider's implicit resolve-verify-fetch (Journey B): `None` when nothing needed pulling (a content-free range, or the warm path: a local build manifest matching this exact spec, which costs one hash and zero network), else the pull report.
 
@@ -319,7 +320,7 @@ def ensure_build_available(
     if (
         manifest is not None
         and manifest.spec_sha256 == spec_sha256(spec)
-        and _artifacts_present(manifest, image_cache)
+        and _artifacts_present(manifest, image_cache, images_on_host)
     ):
         # warm: one hash plus presence checks, zero network; a pruned artifact
         # falls through to the pull, which heals it (round-4 N2)
@@ -368,6 +369,7 @@ def ensure_images_available(
     *,
     image_cache: Path,
     progress: "ProgressFn | None" = None,
+    images_on_host: bool = False,
 ) -> list[str]:
     """The catalog tier of the provider's implicit fetch: every image this spec renders with that is absent from the cache pulls through the search path (the clean-machine `inspect eval` path: the attacker's default `attack`, goldens by bare name); returns what was pulled, `[]` on the warm path (zero network).
 
@@ -377,7 +379,7 @@ def ensure_images_available(
     missing = [
         name
         for name in catalog_image_references(spec)
-        if not (image_cache / image_cache_file(name)).is_file()
+        if not _image_present(image_cache, image_cache_file(name), images_on_host)
     ]
     if not missing:
         return []
@@ -408,7 +410,18 @@ def ensure_images_available(
     return missing
 
 
-def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:
+def _image_present(image_cache: Path, file: str, images_on_host: bool) -> bool:
+    """Whether the cache holds an image, or (`images_on_host`) at least the sidecar recording its digest."""
+    from .._compiler.plan import recorded_image_digest
+
+    if (image_cache / file).is_file():
+        return True
+    return images_on_host and recorded_image_digest(image_cache, file) is not None
+
+
+def _artifacts_present(
+    manifest: BuildManifest, image_cache: Path, images_on_host: bool = False
+) -> bool:
     """Whether every image the manifest references exists in the cache (presence only; the gate's sidecar discipline and boot's verify-images own the digests)."""
     from .._compiler.plan import image_file_name
 
@@ -416,7 +429,7 @@ def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:
     for guest in manifest.guests:
         files.add(guest.realized_file)
         files.add(image_file_name(guest.golden_reference))
-    return all((image_cache / file).is_file() for file in files)
+    return all(_image_present(image_cache, file, images_on_host) for file in files)
 
 
 def push_image_artifact(

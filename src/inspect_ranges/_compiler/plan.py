@@ -10,7 +10,7 @@ import json
 import re
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -57,6 +57,9 @@ class PlanOptions(BaseModel):
 
     image_cache: Path | None = None
     """Local image cache for digest resolution; images not found resolve with `digest: None`, loudly visible in the plan."""
+
+    images_on_host: bool = False
+    """The image bytes are held by a separated range host, not necessarily by this cache: an image absent from `image_cache` resolves to the digest its provenance sidecar records. The host's `up` still hashes its own copy against that digest."""
 
     cpu_model: str = "host-passthrough"
     """Guest CPU model; checkpointed fleets use a named model (see range-build.md)."""
@@ -918,7 +921,9 @@ def resolve_plan(spec: RangeSpec, options: PlanOptions | None = None) -> Resolve
                 kind=guest.kind,
                 cid=guest.cid,
                 os="windows" if windows else "linux",
-                image=_resolve_image(reference, options.image_cache),
+                image=_resolve_image(
+                    reference, options.image_cache, options.images_on_host
+                ),
                 cpus=resources.cpus if resources else DEFAULT_GUEST_CPUS,
                 memory_mb=resources.memory_mb if resources else DEFAULT_GUEST_MEMORY_MB,
                 disk_gb=(resources.disk_gb if resources and resources.disk_gb else 10),
@@ -932,7 +937,11 @@ def resolve_plan(spec: RangeSpec, options: PlanOptions | None = None) -> Resolve
                         bus=disk.bus,
                         size_gb=disk.size_gb,
                         image=(
-                            _resolve_image(disk.source, options.image_cache)
+                            _resolve_image(
+                                disk.source,
+                                options.image_cache,
+                                options.images_on_host,
+                            )
                             if disk.source is not None
                             else None
                         ),
@@ -1021,7 +1030,9 @@ def resolve_image_reference(reference: str, cache: Path | None) -> ImageRef:
     return _resolve_image(reference, cache)
 
 
-def _resolve_image(reference: str, cache: Path | None) -> ImageRef:
+def _resolve_image(
+    reference: str, cache: Path | None, images_on_host: bool = False
+) -> ImageRef:
     file = image_file_name(reference)
     digest: str | None = None
     if cache is not None and (cache / file).is_file():
@@ -1030,7 +1041,31 @@ def _resolve_image(reference: str, cache: Path | None) -> ImageRef:
             for chunk in iter(lambda: handle.read(1 << 22), b""):
                 hasher.update(chunk)
         digest = f"sha256:{hasher.hexdigest()}"
+    elif cache is not None and images_on_host:
+        digest = recorded_image_digest(cache, file)
     return ImageRef(reference=reference, file=file, digest=digest)
+
+
+_SIDECAR_DIGEST_FIELDS = (
+    (realized_sidecar_file_name, "sha256"),
+    (image_sidecar_file_name, "golden_sha256"),
+)
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def recorded_image_digest(cache: Path, file: str) -> str | None:
+    """The `sha256:` digest a cache image's provenance sidecar records (the realized sidecar, else the golden one), or `None` when neither is readable; what a driver without the image bytes plans with."""
+    for sidecar_name, field in _SIDECAR_DIGEST_FIELDS:
+        try:
+            record: object = json.loads((cache / sidecar_name(file)).read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        recorded = cast(dict[str, object], record).get(field)
+        if isinstance(recorded, str) and _SHA256_HEX.fullmatch(recorded):
+            return f"sha256:{recorded}"
+    return None
 
 
 def guest_allocation(plan: ResolvedPlan) -> Allocation:

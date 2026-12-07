@@ -802,6 +802,74 @@ def test_warm_path_heals_pruned_artifacts(
     assert load_manifest(builds, "distfix") is not None
 
 
+def test_images_on_host_accepts_sidecars_without_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A driver on a separated backend needs the build manifest and the sidecars, not the image bytes: the warm path and the build gate pass on recorded digests, and the co-resident path still asks for the bytes."""
+    from inspect_ranges._build.manifest import apply_build_manifest
+    from inspect_ranges._dist.errors import DistError
+    from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_build_available
+    from inspect_ranges.types import IssueError
+
+    fixture = Fixture(tmp_path)
+    spec = _spec_for_fixture(fixture, tmp_path)
+    location = parse_location(str(tmp_path / "mirror"))
+    push_range(
+        fixture.manifest,
+        location,
+        image_cache=fixture.image_cache,
+        build_cache=fixture.build_cache,
+        range_dir=fixture.range_dir,
+    )
+    images, builds, recipes = fresh_dirs(tmp_path)
+    monkeypatch.setenv(REGISTRY_ENV, str(tmp_path / "mirror"))
+    ensure_build_available(
+        spec,  # type: ignore[arg-type]
+        image_cache=images,
+        build_cache=builds,
+        recipe_cache=recipes,
+    )
+    for file in images.iterdir():
+        if file.suffix != ".json":
+            file.unlink()
+    monkeypatch.setenv(NEVER_PULL_ENV, "1")
+
+    assert (
+        ensure_build_available(
+            spec,  # type: ignore[arg-type]
+            image_cache=images,
+            build_cache=builds,
+            recipe_cache=recipes,
+            images_on_host=True,
+        )
+        is None
+    )
+    swapped, _, manifest = apply_build_manifest(
+        spec,  # type: ignore[arg-type]
+        image_cache=images,
+        build_cache=builds,
+        images_on_host=True,
+    )
+    assert manifest is not None
+    assert fixture.realized_file in {host.image for host in swapped.hosts}
+
+    with pytest.raises(DistError) as pull_refusal:
+        ensure_build_available(
+            spec,  # type: ignore[arg-type]
+            image_cache=images,
+            build_cache=builds,
+            recipe_cache=recipes,
+        )
+    assert pull_refusal.value.code == "never-pull"
+    with pytest.raises(IssueError) as gate_refusal:
+        apply_build_manifest(
+            spec,  # type: ignore[arg-type]
+            image_cache=images,
+            build_cache=builds,
+        )
+    assert gate_refusal.value.issues[0].code == "range-not-built"
+
+
 def test_catalog_image_references_applies_defaults() -> None:
     """The pre-plan reference sweep mirrors planning: content hosts excluded (the build closure owns them), router and attacker defaults applied, foothold attackers boot nothing, duplicates collapse."""
     from inspect_ranges._dist.resolve import catalog_image_references

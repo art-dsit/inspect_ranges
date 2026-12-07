@@ -605,6 +605,7 @@ def apply_build_manifest(
     *,
     image_cache: Path,
     build_cache: Path,
+    images_on_host: bool = False,
 ) -> "tuple[RangeSpec, frozenset[str], BuildManifest | None]":
     """The build-aware runtime gate (ratified 2026-10-17): consume a matching build manifest, or refuse.
 
@@ -667,7 +668,9 @@ def apply_build_manifest(
                 )
             ]
         )
-    swapped, sections = swap_realized_spec(spec, manifest, image_cache=image_cache)
+    swapped, sections = swap_realized_spec(
+        spec, manifest, image_cache=image_cache, images_on_host=images_on_host
+    )
     return swapped, sections, manifest
 
 
@@ -682,14 +685,14 @@ def _realized_sidecar_digest(image_cache: Path, realized_file: str) -> str | Non
 
 
 def _golden_digest_sidecar_first(
-    reference: str, image_cache: Path | None
+    reference: str, image_cache: Path | None, images_on_host: bool = False
 ) -> str | None:
-    """A golden's digest by its provenance sidecar when present (boot re-verifies bytes), else the full-hash resolution."""
+    """A golden's digest by its provenance sidecar when present (boot re-verifies bytes), else the full-hash resolution. `images_on_host` accepts the sidecar without the golden beside it."""
     from .._compiler.plan import image_file_name, resolve_image_reference
 
     if image_cache is not None:
         file = image_file_name(reference)
-        if (image_cache / file).is_file():
+        if images_on_host or (image_cache / file).is_file():
             sidecar = image_cache / (file.removesuffix(".qcow2") + ".json")
             try:
                 recorded = json.loads(sidecar.read_text()).get("golden_sha256")
@@ -705,6 +708,7 @@ def swap_realized_spec(
     manifest: "BuildManifest",
     *,
     image_cache: Path,
+    images_on_host: bool = False,
 ) -> "tuple[RangeSpec, frozenset[str]]":
     """The gate's consumption step on an already-matched manifest: every content guest (host, router, or attack box) boots its digest-verified realized image.
 
@@ -749,7 +753,7 @@ def swap_realized_spec(
         # (round-1 review)
         if record.golden_reference not in golden_digests:
             golden_digests[record.golden_reference] = _golden_digest_sidecar_first(
-                record.golden_reference, image_cache
+                record.golden_reference, image_cache, images_on_host
             )
         golden_digest = golden_digests[record.golden_reference]
         if golden_digest is None:
@@ -763,6 +767,17 @@ def swap_realized_spec(
                 "the realized overlay would boot over a composition that was never verified; rebuild, or finish/revert the golden's move (an interrupted images refresh re-runs; a deliberate one wants a rebuild against the new golden)",
             )
         realized = image_cache / record.realized_file
+        sidecar_digest = _realized_sidecar_digest(image_cache, record.realized_file)
+        if images_on_host and not realized.is_file():
+            # a driver without the bytes: the sidecar is all there is to check,
+            # and the host's verify-images hashes its copy against this digest
+            if sidecar_digest != record.realized_sha256:
+                raise refuse(
+                    f"neither the realized image {record.realized_file!r} for guest {host.name!r} nor a sidecar matching the manifest's digest is in the image cache",
+                    "rebuild, or pull the build artifacts into the cache",
+                )
+            host.image = record.realized_file
+            continue
         if not realized.is_file():
             raise refuse(
                 f"the realized image {record.realized_file!r} for guest {host.name!r} is not in the image cache",
@@ -774,7 +789,6 @@ def swap_realized_spec(
         # integrity is still verified on every boot by up's verify-images,
         # which hashes the actual files against these same digests, so a
         # corrupt cache refuses at boot with a named cause either way
-        sidecar_digest = _realized_sidecar_digest(image_cache, record.realized_file)
         if sidecar_digest != record.realized_sha256:
             hasher = _hashlib.sha256()
             with open(realized, "rb") as handle:
