@@ -34,7 +34,6 @@ from .._compiler.draws import draw_variables
 from .._compiler.plan import (
     ResolvedPlan,
     Totals,
-    planned_image_digests,
     resolve_plan,
 )
 from .._evidence.execwitness import ExecWitnessPoller
@@ -252,7 +251,7 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                 runtime.plan_options(
                     realized_sections=sections,
                     realized_backings=realized_backings(consumed) if consumed else {},
-                    host_image_digests=runtime.host_image_digests(spec, consumed),
+                    host_images=runtime.host_images(spec),
                 ),
             )
         await _prepare_attack_box(runtime, spec)
@@ -311,7 +310,7 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                 runtime.plan_options(
                     realized_sections=realized_sections,
                     realized_backings=backings,
-                    host_image_digests=runtime.host_image_digests(spec, consumed),
+                    host_images=runtime.host_images(spec),
                 ),
             )
 
@@ -482,12 +481,7 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                             realized_sections=realized_sections,
                             realized_backings=realized_backings,
                             draws=draws,
-                            # the base plan already resolved these
-                            host_image_digests=(
-                                planned_image_digests(plan)
-                                if runtime.images_on_host
-                                else None
-                            ),
+                            host_images=runtime.host_images(spec),
                         ),
                     )
                 )

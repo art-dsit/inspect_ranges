@@ -21,6 +21,7 @@ from inspect_ranges._channel.mocks import HostileTransport
 from inspect_ranges._channel.vsock import HybridEndpoint
 from inspect_ranges._compiler.draws import draw_variables
 from inspect_ranges._compiler.plan import (
+    HostImage,
     PlanOptions,
     ResolvedPlan,
     Totals,
@@ -1023,11 +1024,8 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
             "a separated bundle derives up/down/channel seams from its channel hook"
         )
         assert not runtime.images_on_host
-        assert runtime.plan_options(host_image_digests={"a.qcow2": "sha256:0"}) == (
-            runtime.plan_options().model_copy(
-                update={"host_image_digests": {"a.qcow2": "sha256:0"}}
-            )
-        )
+        held = {"a.qcow2": HostImage(digest="sha256:0", virtual_gb=40)}
+        assert runtime.plan_options(host_images=held).host_images == held
         runtime.host_backend = "tests.test_host_backend.images_on_host_backend_factory"
         assert runtime.images_on_host
 

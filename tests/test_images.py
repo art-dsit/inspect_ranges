@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from inspect_ranges._channel.bundle import DaemonBundleInfo, write_bundle
+from inspect_ranges._compiler.plan import qcow2_virtual_gb
 from inspect_ranges._runtime import DeriveError, derive_golden, list_images
 from inspect_ranges._runtime.images import sha256_file
 
@@ -417,6 +418,7 @@ def test_import_image_lands_flattened_with_an_imported_sidecar(tmp_path: Path) -
     landed = cache / metadata.file
     assert landed.is_file()
     assert metadata.golden_sha256 == sha256_file(landed)
+    assert metadata.virtual_gb == qcow2_virtual_gb(landed) is not None
     info = subprocess.run(
         ["qemu-img", "info", "--output=json", str(landed)],
         check=True,

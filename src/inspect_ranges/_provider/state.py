@@ -24,7 +24,13 @@ from .._build.manifest import (
 )
 from .._channel.channel import MessageChannel
 from .._channel.vsock import HybridEndpoint
-from .._compiler.plan import PlanOptions, ResolvedPlan, Totals, resolve_plan
+from .._compiler.plan import (
+    HostImage,
+    PlanOptions,
+    ResolvedPlan,
+    Totals,
+    resolve_plan,
+)
 from .._compiler.render import render_bundle
 from .._host.host import HostProvider, RangeHost
 from .._host.reaper import OriginResolver
@@ -42,7 +48,6 @@ from .naming import CidAllocator
 from .retry import RetryConfig, RetryStats
 
 if TYPE_CHECKING:
-    from .._build.manifest import BuildManifest
     from .._challenges.plants import PlantStore
     from .._channel.channel import Transport
     from .._host.backend import HostBackend
@@ -135,7 +140,7 @@ def ensure_pulled(
     from .._dist.resolve import (
         ensure_build_available,
         ensure_images_available,
-        host_image_digests,
+        host_images,
     )
 
     display = TransferDisplay()
@@ -155,8 +160,8 @@ def ensure_pulled(
             spec,
             image_cache=image_cache,
             progress=display,
-            host_digests=(
-                host_image_digests(
+            host_images=(
+                host_images(
                     spec,
                     load_manifest(default_build_cache(), spec.meta.name),
                     image_cache,
@@ -256,15 +261,15 @@ class ProviderRuntime:
         """Whether the selected backend declares that its range host holds the images in a cache the driver does not share (`HostBackend.images_on_host`)."""
         return self._resolved_backend().images_on_host
 
-    def host_image_digests(
-        self, spec: "RangeSpec", manifest: "BuildManifest | None"
-    ) -> dict[str, str]:
-        """The recorded digests planning uses for images this driver's cache lacks; empty unless the backend declares `images_on_host`."""
+    def host_images(self, spec: "RangeSpec") -> dict[str, HostImage]:
+        """What planning and render use for images this driver's cache lacks (the build manifest's records, and sidecars'); empty unless the backend declares `images_on_host`."""
         if not self.images_on_host:
             return {}
-        from .._dist.resolve import host_image_digests
+        from .._dist.resolve import host_images
 
-        return host_image_digests(spec, manifest, self.image_cache)
+        return host_images(
+            spec, load_manifest(default_build_cache(), spec.meta.name), self.image_cache
+        )
 
     @property
     def admission(self) -> WeightedAdmission:
@@ -328,7 +333,7 @@ class ProviderRuntime:
             self.plan_options(
                 realized_sections=realized_sections,
                 realized_backings=backings,
-                host_image_digests=self.host_image_digests(spec, consumed),
+                host_images=self.host_images(spec),
             ),
         )
         self._resolved[config] = (spec, plan, realized_sections, backings)
@@ -342,12 +347,12 @@ class ProviderRuntime:
         realized_sections: frozenset[str] = frozenset(),
         realized_backings: dict[str, tuple[str, str]] | None = None,
         draws: dict[str, int | str] | None = None,
-        host_image_digests: dict[str, str] | None = None,
+        host_images: dict[str, HostImage] | None = None,
     ) -> PlanOptions:
         if cid_base is None:
             return PlanOptions(
                 image_cache=self.image_cache,
-                host_image_digests=host_image_digests or {},
+                host_images=host_images or {},
                 evidence_capture=evidence_capture,
                 probe_segments=probe_segments,
                 realized_sections=realized_sections,
@@ -356,7 +361,7 @@ class ProviderRuntime:
             )
         return PlanOptions(
             image_cache=self.image_cache,
-            host_image_digests=host_image_digests or {},
+            host_images=host_images or {},
             cid_base=cid_base,
             evidence_capture=evidence_capture,
             probe_segments=probe_segments,

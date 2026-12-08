@@ -42,8 +42,7 @@ from .._attackbox.record import (
 from .._channel.channel import MessageChannel, request_id
 from .._channel.protocol import Budget, ExecRequest
 from .._channel.vsock import HybridEndpoint, VsockTransport
-from .._compiler.plan import GUEST_UID_BASE, guest_uid
-from .._compiler.render import qcow2_virtual_gb
+from .._compiler.plan import GUEST_UID_BASE, guest_uid, qcow2_virtual_gb
 from .images import installed_golden
 from .ownership import (
     PROJECT_PREFIX,

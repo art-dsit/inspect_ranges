@@ -13,7 +13,7 @@ from inspect_ranges._compiler import (
     render_bundle,
     resolve_plan,
 )
-from inspect_ranges._compiler.plan import spec_sha256
+from inspect_ranges._compiler.plan import HostImage, spec_sha256
 from inspect_ranges._runtime.rangeimage import range_image_context
 from inspect_ranges.types import (
     Attacker,
@@ -77,13 +77,14 @@ def test_egress_uplink_derived_from_modes(cache: Path) -> None:
     ).requirements.egress_uplink
 
 
-def test_host_image_digests_plan_an_image_the_cache_lacks(tmp_path: Path) -> None:
+def test_host_images_plan_an_image_the_cache_lacks(tmp_path: Path) -> None:
     """An image the driver's cache lacks plans from its recorded digest; bytes in the cache still win, and a plan without the record still reports the miss."""
     images = tmp_path / "images"
     images.mkdir()
     recorded = f"sha256:{'ab' * 32}"
     held = PlanOptions(
-        image_cache=images, host_image_digests={"remote-image.qcow2": recorded}
+        image_cache=images,
+        host_images={"remote-image.qcow2": HostImage(digest=recorded)},
     )
     spec = two_segment_spec()
     spec.hosts[0].image = "remote-image"

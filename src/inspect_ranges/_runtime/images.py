@@ -30,7 +30,11 @@ from .._channel.bundle import (
     verify_daemon_bundle,
 )
 from .._channel.protocol import PROTOCOL_VERSION
-from .._compiler.plan import image_file_name, image_sidecar_file_name
+from .._compiler.plan import (
+    image_file_name,
+    image_sidecar_file_name,
+    qcow2_virtual_gb,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,9 @@ class ImageMetadata(BaseModel):
     daemon: DaemonPin | None = None
     """The baked control daemon; `None` only for imported images, which carry none by definition."""
     golden_sha256: str
+    virtual_gb: int | None = None
+    """The image's virtual disk size in whole GiB; `None` for sidecars written before the size was recorded, and for images that are not qcow2."""
+
     created: str
     kind: ImageKind | None = None
     """Explicit image kind; `None` means a pre-kind sidecar, resolved by the legacy `.iso`-suffix fallback."""
@@ -499,6 +506,7 @@ def _derive_locked(
                 sha256=daemon_info.bundle_sha256,
             ),
             golden_sha256=sha256_file(temp),
+            virtual_gb=qcow2_virtual_gb(temp),
             created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         # sidecar lands first: a crash between the two renames leaves metadata
@@ -703,6 +711,7 @@ def import_image(
                 vendor_sha256=source_sha,
                 daemon=None,
                 golden_sha256=sha256_file(temp),
+                virtual_gb=qcow2_virtual_gb(temp),
                 created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 kind="imported",
                 notes=notes,

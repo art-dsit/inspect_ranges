@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from inspect_ranges._compiler.plan import spec_sha256
+from inspect_ranges._compiler.plan import HostImage, spec_sha256
 from inspect_ranges._dist import (
     DistError,
     parse_location,
@@ -813,7 +813,7 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
         NEVER_PULL_ENV,
         ensure_build_available,
         ensure_images_available,
-        host_image_digests,
+        host_images,
     )
     from inspect_ranges.types import IssueError, RangeSpec
 
@@ -838,13 +838,13 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
         spec, image_cache=images, build_cache=builds, images_on_host=True
     )
     assert manifest is not None
-    digests = host_image_digests(swapped, manifest, images)
-    assert ensure_images_available(spec, image_cache=images, host_digests=digests) == []
+    held = host_images(swapped, manifest, images)
+    assert ensure_images_available(spec, image_cache=images, host_images=held) == []
     plan = resolve_plan(
         swapped,
         PlanOptions(
             image_cache=images,
-            host_image_digests=digests,
+            host_images=held,
             realized_sections=sections,
         ),
     )
@@ -872,7 +872,7 @@ def test_host_digests_stand_in_for_a_catalog_image(
         NEVER_PULL_ENV,
         catalog_image_references,
         ensure_images_available,
-        host_image_digests,
+        host_images,
     )
 
     spec = load_range(spec_file(tmp_path))
@@ -884,16 +884,18 @@ def test_host_digests_stand_in_for_a_catalog_image(
             ensure_images_available(
                 spec,
                 image_cache=images,
-                host_digests=host_image_digests(spec, None, images),
+                host_images=host_images(spec, None, images),
             )
-        (images / f"{name}.json").write_text(json.dumps({"golden_sha256": "ab" * 32}))
+        (images / f"{name}.json").write_text(
+            json.dumps({"golden_sha256": "ab" * 32, "virtual_gb": 40})
+        )
 
-    digests = host_image_digests(spec, None, images)
-    assert digests == {
-        f"{name}.qcow2": f"sha256:{'ab' * 32}"
+    held = host_images(spec, None, images)
+    assert held == {
+        f"{name}.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)
         for name in catalog_image_references(spec)
     }
-    assert ensure_images_available(spec, image_cache=images, host_digests=digests) == []
+    assert ensure_images_available(spec, image_cache=images, host_images=held) == []
     with pytest.raises(DistError, match="never-pull"):
         ensure_images_available(spec, image_cache=images)
 

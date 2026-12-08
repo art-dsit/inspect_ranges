@@ -27,6 +27,7 @@ from ..types import (
 )
 
 if TYPE_CHECKING:
+    from .._compiler.plan import HostImage
     from ..types import RangeSpec
 from .recipes import ResolvedRecipe, VarValue
 from .verify import DeclarationResult
@@ -126,6 +127,12 @@ class GuestRecord(BaseModel):
     """Cache file name of the captured realized image (qcow2 backed by the golden)."""
 
     realized_sha256: str
+    realized_virtual_gb: int | None = None
+    """The realized image's virtual disk size in whole GiB; `None` for manifests recorded before the size was."""
+
+    golden_virtual_gb: int | None = None
+    """The backing golden's virtual disk size in whole GiB; `None` for manifests recorded before the size was."""
+
     build_key: str
     recipes: tuple[RecipeRecord, ...]
     activities: tuple[ActivityRecord, ...] = ()
@@ -390,15 +397,20 @@ def realized_backings(manifest: "BuildManifest") -> dict[str, tuple[str, str]]:
     }
 
 
-def manifest_image_digests(manifest: "BuildManifest") -> dict[str, str]:
-    """The `sha256:` digest of every image the manifest records, by cache file name: each guest's realized image and its backing golden."""
-    from .._compiler.plan import image_file_name
+def manifest_images(manifest: "BuildManifest") -> "dict[str, HostImage]":
+    """What the manifest records about each image, by cache file name: every guest's realized image and its backing golden."""
+    from .._compiler.plan import HostImage, image_file_name
 
-    digests: dict[str, str] = {}
+    images: dict[str, HostImage] = {}
     for record in manifest.guests:
-        digests[record.realized_file] = f"sha256:{record.realized_sha256}"
-        digests[image_file_name(record.golden_reference)] = record.golden_digest
-    return digests
+        images[record.realized_file] = HostImage(
+            digest=f"sha256:{record.realized_sha256}",
+            virtual_gb=record.realized_virtual_gb,
+        )
+        images[image_file_name(record.golden_reference)] = HostImage(
+            digest=record.golden_digest, virtual_gb=record.golden_virtual_gb
+        )
+    return images
 
 
 def recorded_realized_files(build_cache: Path) -> set[str]:
@@ -784,7 +796,7 @@ def swap_realized_spec(
         realized = image_cache / record.realized_file
         if images_on_host and not realized.is_file():
             # the host holds the realized image: planning takes the manifest's
-            # digest (`manifest_image_digests`) and verify-images hashes the
+            # digest (`manifest_images`) and verify-images hashes the
             # host's copy against it
             host.image = record.realized_file
             continue

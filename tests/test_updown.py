@@ -21,7 +21,7 @@ from inspect_ranges._attackbox.attach import AttachInvocation
 from inspect_ranges._channel.protocol import PongReply
 from inspect_ranges._channel.vsock import HybridEndpoint
 from inspect_ranges._compiler import PlanOptions, render_bundle, resolve_plan
-from inspect_ranges._compiler.plan import image_file_name
+from inspect_ranges._compiler.plan import HostImage, image_file_name
 from inspect_ranges._runtime import (
     UpError,
     UpOptions,
@@ -51,7 +51,6 @@ from inspect_ranges.types import (
     Os,
     RangeMeta,
     RangeSpec,
-    Resources,
 )
 
 
@@ -317,37 +316,51 @@ def test_up_records_boot_plan_in_project_state(
     assert recorded.read_bytes() == (bundle / "boot.json").read_bytes()
 
 
-def test_up_refuses_an_overlay_smaller_than_the_image(
+def test_overlay_size_without_the_image_in_the_driver_cache(
     cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bundle rendered without the image in the driver's cache carries the declared overlay size; the host refuses one that would truncate its copy's disk, and accepts it once the guest declares enough."""
+    """A bundle rendered without the image clamps the overlay to the image's recorded size; a record without the size leaves the declared one, and the host refuses it when it would truncate its copy's disk."""
     import hashlib
+    import json
 
     qcow2 = b"QFI\xfb" + (3).to_bytes(4, "big") + b"\x00" * 16
     qcow2 += (40 << 30).to_bytes(8, "big")
     (cache / "tiny-golden.qcow2").write_bytes(qcow2)
-    recorded = {
-        file.name: f"sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"
+    unsized = {
+        file.name: HostImage(
+            digest=f"sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"
+        )
         for file in cache.iterdir()
+    }
+    sized = unsized | {
+        "tiny-golden.qcow2": unsized["tiny-golden.qcow2"].model_copy(
+            update={"virtual_gb": 40}
+        )
     }
     driver_cache = tmp_path / "driver-cache"
     driver_cache.mkdir()
-    rendered = PlanOptions(
-        image_cache=driver_cache, cid_base=3000, host_image_digests=recorded
-    )
 
-    render_bundle(tiny_spec(), tmp_path / "small", rendered)
+    def rendered(name: str, host_images: dict[str, HostImage]) -> Path:
+        render_bundle(
+            tiny_spec(),
+            tmp_path / name,
+            PlanOptions(
+                image_cache=driver_cache, cid_base=3000, host_images=host_images
+            ),
+        )
+        return tmp_path / name
+
     with pytest.raises(
         UpError,
         match=r"\[verify-images\] guest 'web'.*40 GiB disk.*`resources.disk_gb: 40`",
     ):
-        up(tmp_path / "small", options(cache, tmp_path), runner=FakeDocker())
+        up(rendered("unsized", unsized), options(cache, tmp_path), runner=FakeDocker())
 
-    spec = tiny_spec()
-    spec.hosts[0].resources = Resources(cpus=1, memory_mb=1024, disk_gb=40)
-    render_bundle(spec, tmp_path / "roomy", rendered)
+    bundle = rendered("sized", sized)
+    boot = json.loads((bundle / "boot.json").read_text())
+    assert {guest["name"]: guest["overlay_gb"] for guest in boot["guests"]}["web"] == 40
     ready_probes(monkeypatch)
-    result = up(tmp_path / "roomy", options(cache, tmp_path), runner=FakeDocker())
+    result = up(bundle, options(cache, tmp_path), runner=FakeDocker())
     assert all(guest.ready for guest in result.guests)
 
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from .._channel.channel import MessageChannel, request_id
 from .._channel.protocol import Budget, ExecRequest
 from .._channel.vsock import HybridEndpoint, VsockTransport
-from .._compiler.plan import realized_sidecar_file_name
+from .._compiler.plan import qcow2_virtual_gb, realized_sidecar_file_name
 from .._runtime.images import sha256_file
 from .errors import BuildError
 from .guesttool import ps_quote
@@ -43,6 +43,9 @@ class RealizedImageMeta(BaseModel):
     build_key: str
     golden_file: str
     sha256: str
+    virtual_gb: int | None = None
+    """The image's virtual disk size in whole GiB; `None` for sidecars written before the size was recorded."""
+
     created: str
 
 
@@ -430,7 +433,10 @@ def _capture_locked(
         digest = sha256_file(staging)
         sidecar_temp = sidecar.with_suffix(".json.capturing")
         sidecar_temp.write_text(
-            meta.model_copy(update={"sha256": digest}).model_dump_json(indent=2) + "\n"
+            meta.model_copy(
+                update={"sha256": digest, "virtual_gb": qcow2_virtual_gb(staging)}
+            ).model_dump_json(indent=2)
+            + "\n"
         )
         # the image lands first: a crash between the two placements must
         # never leave a sidecar describing a file that is not there (round-1)

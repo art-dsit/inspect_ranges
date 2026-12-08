@@ -58,8 +58,8 @@ class PlanOptions(BaseModel):
     image_cache: Path | None = None
     """Local image cache for digest resolution; images not found resolve with `digest: None`, loudly visible in the plan."""
 
-    host_image_digests: dict[str, str] = {}
-    """Recorded `sha256:` digests by cache file name, for images a range host holds in a cache the driver does not share: an image absent from `image_cache` resolves to its entry. The host's `up` hashes its own copy against that digest."""
+    host_images: "dict[str, HostImage]" = {}
+    """What is recorded about images a range host holds in a cache the driver does not share, by cache file name: an image absent from `image_cache` plans from its entry. The host's `up` hashes its own copy against the digest."""
 
     cpu_model: str = "host-passthrough"
     """Guest CPU model; checkpointed fleets use a named model (see range-build.md)."""
@@ -90,6 +90,16 @@ class PlanOptions(BaseModel):
 
     collision_exempt_networks: frozenset[str] = frozenset()
     """Networks the hostname-collision gate leaves out of its shared-segment scoping: set by the build pipeline to the build-only uplink it appended, which every stranded guest shares for the build's duration by construction and which vanishes at runtime (no name resolution rides on it by design). The runtime path never sets it."""
+
+
+class HostImage(BaseModel):
+    """What a build manifest or provenance sidecar records about an image, for a driver that plans without the image."""
+
+    digest: str
+    """The image's `sha256:` digest."""
+
+    virtual_gb: int | None = None
+    """The image's virtual disk size in whole GiB; `None` when the record predates it."""
 
 
 class ImageRef(BaseModel):
@@ -922,7 +932,7 @@ def resolve_plan(spec: RangeSpec, options: PlanOptions | None = None) -> Resolve
                 cid=guest.cid,
                 os="windows" if windows else "linux",
                 image=_resolve_image(
-                    reference, options.image_cache, options.host_image_digests
+                    reference, options.image_cache, options.host_images
                 ),
                 cpus=resources.cpus if resources else DEFAULT_GUEST_CPUS,
                 memory_mb=resources.memory_mb if resources else DEFAULT_GUEST_MEMORY_MB,
@@ -940,7 +950,7 @@ def resolve_plan(spec: RangeSpec, options: PlanOptions | None = None) -> Resolve
                             _resolve_image(
                                 disk.source,
                                 options.image_cache,
-                                options.host_image_digests,
+                                options.host_images,
                             )
                             if disk.source is not None
                             else None
@@ -998,6 +1008,19 @@ def resolve_plan(spec: RangeSpec, options: PlanOptions | None = None) -> Resolve
     )
 
 
+def qcow2_virtual_gb(path: Path) -> int | None:
+    """The qcow2 header's virtual size, in whole GiB rounded up; `None` for raw or unreadable images. An overlay created SMALLER than its backing truncates the guest's disk (Windows refuses to boot with 0xc0000001; measured, windows-ad-v1 slice 1), so boot overlays clamp to this."""
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(32)
+    except OSError:
+        return None
+    if len(header) < 32 or header[:4] != b"QFI\xfb":
+        return None
+    size = int.from_bytes(header[24:32], "big")
+    return max(1, -(-size // (1 << 30)))
+
+
 def image_file_name(reference: str) -> str:
     """The cache file a logical image reference maps to: `/` and `:` become `-`, and `.qcow2` is appended unless the reference already names a known image format. One rule shared by planning and `images derive`."""
     normalized = reference.replace("/", "-").replace(":", "-")
@@ -1031,7 +1054,9 @@ def resolve_image_reference(reference: str, cache: Path | None) -> ImageRef:
 
 
 def _resolve_image(
-    reference: str, cache: Path | None, host_digests: dict[str, str] | None = None
+    reference: str,
+    cache: Path | None,
+    host_images: "dict[str, HostImage] | None" = None,
 ) -> ImageRef:
     file = image_file_name(reference)
     digest: str | None = None
@@ -1041,21 +1066,9 @@ def _resolve_image(
             for chunk in iter(lambda: handle.read(1 << 22), b""):
                 hasher.update(chunk)
         digest = f"sha256:{hasher.hexdigest()}"
-    elif host_digests:
-        digest = host_digests.get(file)
+    elif host_images and file in host_images:
+        digest = host_images[file].digest
     return ImageRef(reference=reference, file=file, digest=digest)
-
-
-def planned_image_digests(plan: ResolvedPlan) -> dict[str, str]:
-    """Every digest a plan resolved, by cache file name: what a re-plan of the same range passes as `PlanOptions.host_image_digests`."""
-    images = [guest.image for guest in plan.guests]
-    images += [
-        disk.image
-        for guest in plan.guests
-        for disk in guest.extra_disks
-        if disk.image is not None
-    ]
-    return {image.file: image.digest for image in images if image.digest is not None}
 
 
 _SIDECAR_DIGEST_FIELDS = (
@@ -1065,18 +1078,23 @@ _SIDECAR_DIGEST_FIELDS = (
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
-def recorded_image_digest(cache: Path, file: str) -> str | None:
-    """The `sha256:` digest a cache image's provenance sidecar records (the realized sidecar, else the golden one), or `None` when neither is readable."""
+def recorded_image(cache: Path, file: str) -> "HostImage | None":
+    """What a cache image's provenance sidecar records (the realized sidecar, else the golden one), or `None` when neither is readable."""
     for sidecar_name, field in _SIDECAR_DIGEST_FIELDS:
         try:
-            record: object = json.loads((cache / sidecar_name(file)).read_text())
+            loaded: object = json.loads((cache / sidecar_name(file)).read_text())
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict):
+        if not isinstance(loaded, dict):
             continue
-        recorded = cast(dict[str, object], record).get(field)
+        record = cast(dict[str, object], loaded)
+        recorded = record.get(field)
         if isinstance(recorded, str) and _SHA256_HEX.fullmatch(recorded):
-            return f"sha256:{recorded}"
+            virtual_gb = record.get("virtual_gb")
+            return HostImage(
+                digest=f"sha256:{recorded}",
+                virtual_gb=virtual_gb if isinstance(virtual_gb, int) else None,
+            )
     return None
 
 

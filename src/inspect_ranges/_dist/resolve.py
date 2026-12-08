@@ -13,7 +13,12 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import __version__
 from .._build.manifest import BuildManifest, load_manifest
-from .._compiler.plan import image_file_name, resolve_image_reference, spec_sha256
+from .._compiler.plan import (
+    HostImage,
+    image_file_name,
+    resolve_image_reference,
+    spec_sha256,
+)
 from ..types import (
     RangeSpec,
     content_guests,
@@ -369,7 +374,7 @@ def ensure_images_available(
     *,
     image_cache: Path,
     progress: "ProgressFn | None" = None,
-    host_digests: dict[str, str] | None = None,
+    host_images: "dict[str, HostImage] | None" = None,
 ) -> list[str]:
     """The catalog tier of the provider's implicit fetch: every image this spec renders with that is absent from the cache pulls through the search path (the clean-machine `inspect eval` path: the attacker's default `attack`, goldens by bare name); returns what was pulled, `[]` on the warm path (zero network).
 
@@ -380,7 +385,7 @@ def ensure_images_available(
         name
         for name in catalog_image_references(spec)
         if not (image_cache / image_cache_file(name)).is_file()
-        and image_cache_file(name) not in (host_digests or {})
+        and image_cache_file(name) not in (host_images or {})
     ]
     if not missing:
         return []
@@ -411,22 +416,28 @@ def ensure_images_available(
     return missing
 
 
-def host_image_digests(
+def host_images(
     spec: RangeSpec, manifest: BuildManifest | None, image_cache: Path
-) -> dict[str, str]:
-    """The recorded digests a driver plans with when the range host holds the images (`PlanOptions.host_image_digests`): the build manifest's for built guests, and the provenance sidecar's for each image outside the build."""
-    from .._build.manifest import manifest_image_digests
-    from .._compiler.plan import recorded_image_digest
+) -> "dict[str, HostImage]":
+    """What a driver plans with when the range host holds the images (`PlanOptions.host_images`): the build manifest's records, and the provenance sidecar's for each image the manifest does not cover."""
+    from .._build.manifest import manifest_images
+    from .._compiler.plan import recorded_image
 
-    digests: dict[str, str] = {}
+    images: dict[str, HostImage] = {}
     for name in catalog_image_references(spec):
         file = image_cache_file(name)
-        recorded = recorded_image_digest(image_cache, file)
+        recorded = recorded_image(image_cache, file)
         if recorded is not None:
-            digests[file] = recorded
+            images[file] = recorded
     if manifest is not None:
-        digests.update(manifest_image_digests(manifest))
-    return digests
+        for file, recorded in manifest_images(manifest).items():
+            # a sidecar written since the build may know the size the manifest lacks
+            if recorded.virtual_gb is None and file in images:
+                recorded = recorded.model_copy(
+                    update={"virtual_gb": images[file].virtual_gb}
+                )
+            images[file] = recorded
+    return images
 
 
 def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:

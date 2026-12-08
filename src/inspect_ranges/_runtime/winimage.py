@@ -24,6 +24,7 @@ from typing import Literal
 from xml.sax.saxutils import escape
 
 from .._build.manifest import now_iso
+from .._compiler.plan import qcow2_virtual_gb
 from .._compiler.render import DEFAULT_WINDOWS_ADMIN_PASSWORD
 from .images import (
     DEFAULT_ARTIFACT_DIR,
@@ -523,6 +524,7 @@ def install_windows_golden(
                     sha256=daemon_info.bundle_sha256,
                 ),
                 golden_sha256=sha256_file(temp_golden),
+                virtual_gb=qcow2_virtual_gb(temp_golden),
                 created=now_iso(),
                 admin_password=admin_password,
             )

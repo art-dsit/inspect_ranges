@@ -29,6 +29,7 @@ from .draws import DRAWS_GUEST_PATH
 from .egress import render_egress_nftables
 from .nftables import render_router_nftables
 from .plan import (
+    HostImage,
     PlannedGuest,
     PlannedNetwork,
     PlanOptions,
@@ -37,6 +38,7 @@ from .plan import (
     guest_uid,
     image_sidecar_file_name,
     plan_json,
+    qcow2_virtual_gb,
     realized_sidecar_file_name,
     resolve_plan,
 )
@@ -571,6 +573,7 @@ def render_bundle(
                         networks,
                         backings,
                         options.image_cache if options is not None else None,
+                        options.host_images if options is not None else {},
                     )
                     for guest in plan.guests
                 ],
@@ -601,27 +604,20 @@ def render_bundle(
     return plan
 
 
-def _overlay_gb(guest: PlannedGuest, image_cache: Path | None) -> int:
-    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest)."""
-    if image_cache is None:
-        return guest.disk_gb
-    backing = qcow2_virtual_gb(image_cache / guest.image.file)
+def _overlay_gb(
+    guest: PlannedGuest, image_cache: Path | None, host_images: dict[str, HostImage]
+) -> int:
+    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest). The size is read from the image, or from its `host_images` record when the cache lacks the image."""
+    backing = (
+        qcow2_virtual_gb(image_cache / guest.image.file)
+        if image_cache is not None
+        else None
+    )
+    if backing is None and guest.image.file in host_images:
+        backing = host_images[guest.image.file].virtual_gb
     if backing is None:
         return guest.disk_gb
     return max(guest.disk_gb, backing)
-
-
-def qcow2_virtual_gb(path: Path) -> int | None:
-    """The qcow2 header's virtual size, in whole GiB rounded up; `None` for raw or unreadable images. An overlay created SMALLER than its backing truncates the guest's disk (Windows refuses to boot with 0xc0000001; measured, windows-ad-v1 slice 1), so boot overlays clamp to this."""
-    try:
-        with path.open("rb") as handle:
-            header = handle.read(32)
-    except OSError:
-        return None
-    if len(header) < 32 or header[:4] != b"QFI\xfb":
-        return None
-    size = int.from_bytes(header[24:32], "big")
-    return max(1, -(-size // (1 << 30)))
 
 
 def _extra_disk_targets(guest: PlannedGuest) -> list[str]:
@@ -644,6 +640,7 @@ def _boot_guest(
     networks: dict[str, PlannedNetwork],
     backings: dict[str, tuple[str, str]],
     image_cache: Path | None,
+    host_images: dict[str, HostImage],
 ) -> dict[str, Any]:
     """One guest's `boot.json` entry; a Cloud Hypervisor guest also carries what its command line needs (it has no domain XML), and a realized guest carries its backing golden (verified by `up`: the overlay digest cannot see its backing).
 
@@ -657,7 +654,7 @@ def _boot_guest(
         "image_digest": guest.image.digest,
         "backing_file": backings.get(guest.name, (None, None))[0],
         "backing_digest": backings.get(guest.name, (None, None))[1],
-        "overlay_gb": _overlay_gb(guest, image_cache),
+        "overlay_gb": _overlay_gb(guest, image_cache, host_images),
         "readiness": guest.readiness,
         "injector": guest.injector,
         "vmm": guest.vmm,
