@@ -35,7 +35,6 @@ from .._compiler.plan import (
     ResolvedPlan,
     image_required_issue,
     plan_totals,
-    qcow2_virtual_gb,
     resolve_image_reference,
     spec_sha256,
 )
@@ -1448,12 +1447,6 @@ def build_range(
                             golden_digest=golden.digest,
                             realized_file=realized_name,
                             realized_sha256=digest,
-                            realized_virtual_gb=qcow2_virtual_gb(
-                                image_cache / realized_name
-                            ),
-                            golden_virtual_gb=qcow2_virtual_gb(
-                                image_cache / golden.file
-                            ),
                             build_key=key,
                             recipes=tuple(
                                 RecipeRecord(

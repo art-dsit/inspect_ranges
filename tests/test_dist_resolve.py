@@ -802,19 +802,14 @@ def test_warm_path_heals_pruned_artifacts(
     assert load_manifest(builds, "distfix") is not None
 
 
-def test_images_on_host_plans_a_built_range_from_its_manifest(
+def test_host_image_index_plans_a_built_range_from_its_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A driver whose backend declares `images_on_host` needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, the plan carries the manifest's digests, and the co-resident path still asks for the images."""
-    from inspect_ranges._build.manifest import apply_build_manifest
+    """With a range host image index a driver needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, and the gate refuses an index that does not hold the build's images at the manifest's digests."""
+    from inspect_ranges._build.manifest import apply_build_manifest, load_manifest
     from inspect_ranges._compiler import PlanOptions, resolve_plan
     from inspect_ranges._dist.errors import DistError
-    from inspect_ranges._dist.resolve import (
-        NEVER_PULL_ENV,
-        ensure_build_available,
-        ensure_images_available,
-        host_images,
-    )
+    from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_build_available
     from inspect_ranges.types import IssueError, RangeSpec
 
     fixture = Fixture(tmp_path)
@@ -823,6 +818,14 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
     images.mkdir()
     builds, recipes = fixture.build_cache, tmp_path / "recipes"
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
+    manifest = load_manifest(builds, spec.meta.name)
+    assert manifest is not None
+    record = manifest.guests[0]
+    realized = HostImage(digest=f"sha256:{record.realized_sha256}")
+    index = {
+        record.realized_file: realized,
+        "focal-guest.qcow2": HostImage(digest=record.golden_digest),
+    }
 
     assert (
         ensure_build_available(
@@ -830,72 +833,53 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
             image_cache=images,
             build_cache=builds,
             recipe_cache=recipes,
-            images_on_host=True,
+            host_images=index,
         )
         is None
     )
-    swapped, sections, manifest = apply_build_manifest(
-        spec, image_cache=images, build_cache=builds, images_on_host=True
+    swapped, sections, _ = apply_build_manifest(
+        spec, image_cache=images, build_cache=builds, host_images=index
     )
-    assert manifest is not None
-    held = host_images(swapped, manifest, images)
-    assert ensure_images_available(spec, image_cache=images, host_images=held) == []
     plan = resolve_plan(
         swapped,
-        PlanOptions(
-            image_cache=images,
-            host_images=held,
-            realized_sections=sections,
-        ),
+        PlanOptions(image_cache=images, host_images=index, realized_sections=sections),
     )
     planned = {guest.image.file: guest.image.digest for guest in plan.guests}
-    record = manifest.guests[0]
-    assert planned[record.realized_file] == f"sha256:{record.realized_sha256}"
-    assert planned["focal-guest.qcow2"] == record.golden_digest
+    assert planned[record.realized_file] == realized.digest
+
+    stale = HostImage(digest=f"sha256:{'0' * 64}")
+    for wrong, reason in [
+        ({"focal-guest.qcow2": index["focal-guest.qcow2"]}, "does not list"),
+        (index | {record.realized_file: stale}, "does not list"),
+        ({record.realized_file: realized}, "not in the range host image index"),
+        (index | {"focal-guest.qcow2": stale}, "changed since the build"),
+    ]:
+        with pytest.raises(IssueError, match=reason) as refusal:
+            apply_build_manifest(
+                spec, image_cache=images, build_cache=builds, host_images=wrong
+            )
+        assert refusal.value.issues[0].code == "range-not-built"
 
     with pytest.raises(DistError) as pull_refusal:
         ensure_build_available(
             spec, image_cache=images, build_cache=builds, recipe_cache=recipes
         )
     assert pull_refusal.value.code == "never-pull"
-    with pytest.raises(IssueError) as gate_refusal:
-        apply_build_manifest(spec, image_cache=images, build_cache=builds)
-    assert gate_refusal.value.issues[0].code == "range-not-built"
 
 
-def test_host_digests_stand_in_for_a_catalog_image(
+def test_host_image_index_stops_the_catalog_pull(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Outside a build the provenance sidecar's digest stands in for the image, only when the caller passes the host's digests: an image with neither still pulls."""
+    """A driver with a range host image index does not pull catalog images: a copy in its own cache would not reach the host."""
     from inspect_ranges._dist.errors import DistError
-    from inspect_ranges._dist.resolve import (
-        NEVER_PULL_ENV,
-        catalog_image_references,
-        ensure_images_available,
-        host_images,
-    )
+    from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_images_available
 
     spec = load_range(spec_file(tmp_path))
     images = tmp_path / "driver-images"
     images.mkdir()
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
-    for name in catalog_image_references(spec):
-        with pytest.raises(DistError, match="never-pull"):
-            ensure_images_available(
-                spec,
-                image_cache=images,
-                host_images=host_images(spec, None, images),
-            )
-        (images / f"{name}.json").write_text(
-            json.dumps({"golden_sha256": "ab" * 32, "virtual_gb": 40})
-        )
 
-    held = host_images(spec, None, images)
-    assert held == {
-        f"{name}.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)
-        for name in catalog_image_references(spec)
-    }
-    assert ensure_images_available(spec, image_cache=images, host_images=held) == []
+    assert ensure_images_available(spec, image_cache=images, host_images={}) == []
     with pytest.raises(DistError, match="never-pull"):
         ensure_images_available(spec, image_cache=images)
 

@@ -1,6 +1,6 @@
 ## Unreleased
 
-- A registered backend can declare `HostBackend(images_on_host=True)`: its range host holds the images in a cache the driver does not share, so the driver does not need a copy. The driver plans a built range from the digests its build manifest records, and an image outside a build from its provenance sidecar. The host's `up` hashes its own copy against each digest as on every boot. Provenance sidecars and the build manifest now record each image's virtual disk size (`virtual_gb`, `realized_virtual_gb`, `golden_virtual_gb`), and such a driver sizes guest overlays from it. For an image recorded before the size was, `up` refuses at `verify-images` an overlay smaller than the image's disk, and the error says which `resources.disk_gb` to declare. That check runs on every backend. The `local` and `uds:` backends do not otherwise change.
+- A registered backend whose range host has its own image cache can give the driver that cache's index as `HostBackend(host_images=...)`. `inspect-ranges images index` prints the index on the host and `read_host_images` loads it. The driver then plans from the index and does not read or pull images. For a built range it needs only the build manifest. `up` now refuses at `verify-images` an overlay smaller than its image's disk. The `local` and `uds:` backends do not otherwise change.
 
 ## 0.2.30 (28 November 2026)
 

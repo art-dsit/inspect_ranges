@@ -109,9 +109,24 @@ def fleet(ctx: HostBackendContext) -> HostBackend:
 
 `provider` is the `HostProvider`. `channel_for_lease` marks the backend separated: supply it and the runtime derives its boot, teardown, and per-guest channel seams from it, the way the `uds:` backend is built; leave it `None` for a co-resident backend. A separated backend implements one `Transport` (per-endpoint `connect`) and wraps it in `MessageChannel`, inheriting the whole wire discipline: request ids with idempotent resend, retries, layered budgets, and strict validation of every reply as untrusted input. The optional `reclaim` overrides the reaper's teardown connector, and `doctor_probe` gives `inspect-ranges doctor` a reachability check.
 
-Set `images_on_host=True` when the range host's image cache is not the driver's. The driver then does not need images of its own. It plans a built range from the digests in the build manifest. For an image outside a build it uses the image's provenance sidecar, and pulls the image when the sidecar is missing too. The host's `up` hashes its own copy against each planned digest.
+A range host on another machine has its own image cache. Give the backend that cache's index as `host_images`, and the driver does not need the images. Print the index on the host after seeding its cache:
 
-The driver sizes each guest's overlay from the disk size its image's manifest entry or sidecar records. Images built before the size was recorded do not carry it. For those the host refuses an overlay smaller than the image's disk, and the error says which `resources.disk_gb` to declare.
+``` {.bash .fragment}
+inspect-ranges images index > images-index.json
+```
+
+Then load it in the factory:
+
+``` {.python .fragment}
+from inspect_ranges.host import read_host_images
+
+HostBackend(
+    ...,
+    host_images=read_host_images(Path("images-index.json")),
+)
+```
+
+The index lists each image's digest and disk size. The driver plans from it and does not read or pull images. For a built range the driver still needs the build manifest, and it refuses to plan when the index does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so an index that has fallen behind the cache refuses at boot.
 
 Two requirements make crash recovery work:
 

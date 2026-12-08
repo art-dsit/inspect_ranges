@@ -316,47 +316,39 @@ def test_up_records_boot_plan_in_project_state(
     assert recorded.read_bytes() == (bundle / "boot.json").read_bytes()
 
 
-def test_overlay_size_without_the_image_in_the_driver_cache(
+def test_overlay_size_from_a_range_host_image_index(
     cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bundle rendered without the image clamps the overlay to the image's recorded size; a record without the size leaves the declared one, and the host refuses it when it would truncate its copy's disk."""
-    import hashlib
+    """A bundle rendered from a range host image index clamps the overlay to the size the index lists, and the host refuses an overlay that an index with the wrong size left smaller than the image's disk."""
     import json
+
+    from inspect_ranges._runtime.images import index_images
 
     qcow2 = b"QFI\xfb" + (3).to_bytes(4, "big") + b"\x00" * 16
     qcow2 += (40 << 30).to_bytes(8, "big")
     (cache / "tiny-golden.qcow2").write_bytes(qcow2)
-    unsized = {
-        file.name: HostImage(
-            digest=f"sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"
-        )
-        for file in cache.iterdir()
-    }
-    sized = unsized | {
-        "tiny-golden.qcow2": unsized["tiny-golden.qcow2"].model_copy(
-            update={"virtual_gb": 40}
+    index = index_images(cache)
+    assert index["tiny-golden.qcow2"].virtual_gb == 40
+    wrong = index | {
+        "tiny-golden.qcow2": index["tiny-golden.qcow2"].model_copy(
+            update={"virtual_gb": 10}
         )
     }
-    driver_cache = tmp_path / "driver-cache"
-    driver_cache.mkdir()
 
     def rendered(name: str, host_images: dict[str, HostImage]) -> Path:
         render_bundle(
             tiny_spec(),
             tmp_path / name,
-            PlanOptions(
-                image_cache=driver_cache, cid_base=3000, host_images=host_images
-            ),
+            PlanOptions(cid_base=3000, host_images=host_images),
         )
         return tmp_path / name
 
     with pytest.raises(
-        UpError,
-        match=r"\[verify-images\] guest 'web'.*40 GiB disk.*`resources.disk_gb: 40`",
+        UpError, match=r"\[verify-images\] guest 'web'.*40 GiB disk.*images index"
     ):
-        up(rendered("unsized", unsized), options(cache, tmp_path), runner=FakeDocker())
+        up(rendered("wrong", wrong), options(cache, tmp_path), runner=FakeDocker())
 
-    bundle = rendered("sized", sized)
+    bundle = rendered("indexed", index)
     boot = json.loads((bundle / "boot.json").read_text())
     assert {guest["name"]: guest["overlay_gb"] for guest in boot["guests"]}["web"] == 40
     ready_probes(monkeypatch)

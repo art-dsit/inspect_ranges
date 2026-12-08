@@ -312,7 +312,7 @@ def ensure_build_available(
     build_cache: Path,
     recipe_cache: Path,
     progress: "ProgressFn | None" = None,
-    images_on_host: bool = False,
+    host_images: "dict[str, HostImage] | None" = None,
 ) -> PullReport | None:
     """The provider's implicit resolve-verify-fetch (Journey B): `None` when nothing needed pulling (a content-free range, or the warm path: a local build manifest matching this exact spec, which costs one hash and zero network), else the pull report.
 
@@ -325,7 +325,9 @@ def ensure_build_available(
     if (
         manifest is not None
         and manifest.spec_sha256 == spec_sha256(spec)
-        and (images_on_host or _artifacts_present(manifest, image_cache))
+        # with a range host image index the driver needs the manifest alone;
+        # the gate checks the index against it
+        and (host_images is not None or _artifacts_present(manifest, image_cache))
     ):
         # warm: one hash plus presence checks, zero network; a pruned artifact
         # falls through to the pull, which heals it (round-4 N2)
@@ -381,11 +383,13 @@ def ensure_images_available(
     Raises:
         DistError: `never-pull` when an image is missing and the host is pinned offline, `image-not-published` when no configured location serves a missing name, plus transport refusals.
     """
+    if host_images is not None:
+        # a copy pulled into the driver's cache would not reach the range host
+        return []
     missing = [
         name
         for name in catalog_image_references(spec)
         if not (image_cache / image_cache_file(name)).is_file()
-        and image_cache_file(name) not in (host_images or {})
     ]
     if not missing:
         return []
@@ -414,30 +418,6 @@ def ensure_images_available(
                 "is not the named image",
             )
     return missing
-
-
-def host_images(
-    spec: RangeSpec, manifest: BuildManifest | None, image_cache: Path
-) -> "dict[str, HostImage]":
-    """What a driver plans with when the range host holds the images (`PlanOptions.host_images`): the build manifest's records, and the provenance sidecar's for each image the manifest does not cover."""
-    from .._build.manifest import manifest_images
-    from .._compiler.plan import recorded_image
-
-    images: dict[str, HostImage] = {}
-    for name in catalog_image_references(spec):
-        file = image_cache_file(name)
-        recorded = recorded_image(image_cache, file)
-        if recorded is not None:
-            images[file] = recorded
-    if manifest is not None:
-        for file, recorded in manifest_images(manifest).items():
-            # a sidecar written since the build may know the size the manifest lacks
-            if recorded.virtual_gb is None and file in images:
-                recorded = recorded.model_copy(
-                    update={"virtual_gb": images[file].virtual_gb}
-                )
-            images[file] = recorded
-    return images
 
 
 def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:

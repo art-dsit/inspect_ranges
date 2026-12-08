@@ -3,6 +3,7 @@
 A `HostProvider` acquires range hosts as leases (identity plus expiry; release is destruction) and a `RangeHost` carries the channel, the isolation claim, and the host's declared capabilities and facts. The lease store (`leases.py`), the independent reaper (`reaper.py`), and the local backend (`local.py`) implement the seam for one co-resident host; the separated backend arrives in slice 3 of the phase.
 """
 
+from .._compiler.plan import HostImage
 from .backend import (
     DoctorProbe,
     HostBackend,
@@ -10,6 +11,7 @@ from .backend import (
     HostBackendFactory,
     ReclaimFn,
     parse_host_backend,
+    read_host_images,
     resolve_host_backend,
 )
 from .host import (
@@ -40,6 +42,7 @@ __all__ = [
     "HostBackendFactory",
     "HostCapabilities",
     "HostFacts",
+    "HostImage",
     "HostLease",
     "HostNotReadyError",
     "HostProvider",
@@ -62,5 +65,6 @@ __all__ = [
     "lease_ttl_s",
     "local_host_facts",
     "parse_host_backend",
+    "read_host_images",
     "resolve_host_backend",
 ]

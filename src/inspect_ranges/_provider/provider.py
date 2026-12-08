@@ -31,11 +31,7 @@ from .._build.manifest import (
 )
 from .._channel.channel import TamperError
 from .._compiler.draws import draw_variables
-from .._compiler.plan import (
-    ResolvedPlan,
-    Totals,
-    resolve_plan,
-)
+from .._compiler.plan import ResolvedPlan, Totals, resolve_plan
 from .._evidence.execwitness import ExecWitnessPoller
 from .._evidence.sealer import seal_abandoned
 from .._host.host import LeasePlacement, SampleSpec
@@ -238,20 +234,19 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                 ensure_pulled,
                 spec,
                 image_cache=runtime.image_cache,
-                images_on_host=runtime.images_on_host,
+                host_images=runtime.host_images,
             )
             spec, sections, consumed = apply_build_manifest(
                 spec,
                 image_cache=runtime.image_cache,
                 build_cache=default_build_cache(),
-                images_on_host=runtime.images_on_host,
+                host_images=runtime.host_images,
             )
             plan = resolve_plan(
                 spec,
                 runtime.plan_options(
                     realized_sections=sections,
                     realized_backings=realized_backings(consumed) if consumed else {},
-                    host_images=runtime.host_images(spec),
                 ),
             )
         await _prepare_attack_box(runtime, spec)
@@ -296,21 +291,19 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                 ensure_pulled,
                 spec,
                 image_cache=runtime.image_cache,
-                images_on_host=runtime.images_on_host,
+                host_images=runtime.host_images,
             )
             spec, realized_sections, consumed = apply_build_manifest(
                 spec,
                 image_cache=runtime.image_cache,
                 build_cache=default_build_cache(),
-                images_on_host=runtime.images_on_host,
+                host_images=runtime.host_images,
             )
             backings = realized_backings(consumed) if consumed else {}
             plan = resolve_plan(
                 spec,
                 runtime.plan_options(
-                    realized_sections=realized_sections,
-                    realized_backings=backings,
-                    host_images=runtime.host_images(spec),
+                    realized_sections=realized_sections, realized_backings=backings
                 ),
             )
 
@@ -481,7 +474,6 @@ class RangeSandboxEnvironment(SandboxEnvironment):
                             realized_sections=realized_sections,
                             realized_backings=realized_backings,
                             draws=draws,
-                            host_images=runtime.host_images(spec),
                         ),
                     )
                 )

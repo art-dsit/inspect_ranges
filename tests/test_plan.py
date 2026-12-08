@@ -77,26 +77,27 @@ def test_egress_uplink_derived_from_modes(cache: Path) -> None:
     ).requirements.egress_uplink
 
 
-def test_host_images_plan_an_image_the_cache_lacks(tmp_path: Path) -> None:
-    """An image the driver's cache lacks plans from its recorded digest; bytes in the cache still win, and a plan without the record still reports the miss."""
+def test_host_images_replace_the_cache_for_digests(tmp_path: Path) -> None:
+    """With a range host image index, an image's digest is the index's whether or not the driver's cache holds a copy, and an image the index does not list has none."""
     images = tmp_path / "images"
     images.mkdir()
-    recorded = f"sha256:{'ab' * 32}"
-    held = PlanOptions(
-        image_cache=images,
-        host_images={"remote-image.qcow2": HostImage(digest=recorded)},
-    )
+    (images / "remote-image.qcow2").write_bytes(b"the driver's copy")
+    listed = f"sha256:{'ab' * 32}"
     spec = two_segment_spec()
     spec.hosts[0].image = "remote-image"
 
-    assert resolve_plan(spec, held).guests[0].image.digest == recorded
-    assert resolve_plan(spec, options(images)).guests[0].image.digest is None
+    def digest(host_images: dict[str, HostImage]) -> str | None:
+        plan = resolve_plan(
+            spec, PlanOptions(image_cache=images, host_images=host_images)
+        )
+        return plan.guests[0].image.digest
 
-    (images / "remote-image.qcow2").write_bytes(b"bytes")
-    assert (
-        resolve_plan(spec, held).guests[0].image.digest
-        == f"sha256:{hashlib.sha256(b'bytes').hexdigest()}"
-    )
+    assert digest({"remote-image.qcow2": HostImage(digest=listed)}) == listed
+    assert digest({}) is None
+    with pytest.raises(IssueError, match="not in the image cache") as refusal:
+        render_bundle(spec, tmp_path / "bundle", PlanOptions(host_images={}))
+    assert refusal.value.issues[0].code == "image-not-in-cache"
+    assert "images index" in (refusal.value.issues[0].hint or "")
 
 
 def test_image_cache_miss_is_loud(cache: Path, tmp_path: Path) -> None:

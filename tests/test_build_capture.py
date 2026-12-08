@@ -49,11 +49,8 @@ def test_capture_places_image_before_sidecar_and_cleans_temps(
         return real_replace(self, target)
 
     monkeypatch.setattr(Path, "replace", tracking_replace)
-    # a qcow2 header declaring a 40 GiB disk
-    overlay = b"QFI\xfb" + (3).to_bytes(4, "big") + b"\x00" * 16
-    overlay += (40 << 30).to_bytes(8, "big")
     digest = capture_guest(
-        fake_runner(cache, overlay),  # type: ignore[arg-type]
+        fake_runner(cache, b"overlay-bytes"),  # type: ignore[arg-type]
         "ir-cap-x",
         "web",
         image_cache=cache,
@@ -64,10 +61,9 @@ def test_capture_places_image_before_sidecar_and_cleans_temps(
     monkeypatch.undo()
     image = cache / "caprange-web-abc.qcow2"
     sidecar = cache / "caprange-web-abc.realized.json"
-    assert image.read_bytes() == overlay
+    assert image.read_bytes() == b"overlay-bytes"
     recorded = json.loads(sidecar.read_text())
     assert recorded["sha256"] == digest
-    assert recorded["virtual_gb"] == 40
     # the image lands FIRST: a crash between placements never leaves a sidecar
     # describing a file that is not there (round-1)
     assert placements.index(str(image)) < placements.index(str(sidecar))

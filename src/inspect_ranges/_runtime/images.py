@@ -31,6 +31,7 @@ from .._channel.bundle import (
 )
 from .._channel.protocol import PROTOCOL_VERSION
 from .._compiler.plan import (
+    HostImage,
     image_file_name,
     image_sidecar_file_name,
     qcow2_virtual_gb,
@@ -93,9 +94,6 @@ class ImageMetadata(BaseModel):
     daemon: DaemonPin | None = None
     """The baked control daemon; `None` only for imported images, which carry none by definition."""
     golden_sha256: str
-    virtual_gb: int | None = None
-    """The image's virtual disk size in whole GiB; `None` for sidecars written before the size was recorded, and for images that are not qcow2."""
-
     created: str
     kind: ImageKind | None = None
     """Explicit image kind; `None` means a pre-kind sidecar, resolved by the legacy `.iso`-suffix fallback."""
@@ -506,7 +504,6 @@ def _derive_locked(
                 sha256=daemon_info.bundle_sha256,
             ),
             golden_sha256=sha256_file(temp),
-            virtual_gb=qcow2_virtual_gb(temp),
             created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         # sidecar lands first: a crash between the two renames leaves metadata
@@ -611,6 +608,24 @@ _IMPORT_SOURCE_NAME = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 """Provenance file names recorded by an import must satisfy the publish-side cache-name grammar, or the sidecar could never encode."""
 
 
+def index_images(cache: Path) -> dict[str, HostImage]:
+    """The cache's image index: every image file's digest and virtual disk size, by file name. A backend whose range host has its own image cache hands this to the driver (`HostBackend.host_images`).
+
+    Args:
+        cache: The image cache directory.
+
+    Returns:
+        One entry per `.qcow2`, `.img` and `.iso` file in the cache.
+    """
+    return {
+        path.name: HostImage(
+            digest=f"sha256:{sha256_file(path)}", virtual_gb=qcow2_virtual_gb(path)
+        )
+        for path in sorted(cache.iterdir())
+        if path.is_file() and path.suffix in (".qcow2", ".img", ".iso")
+    }
+
+
 def _read_kind(sidecar: Path) -> str | None:
     """The recorded `kind` of a sidecar, `None` when unreadable or absent (a pre-kind golden)."""
     import json
@@ -711,7 +726,6 @@ def import_image(
                 vendor_sha256=source_sha,
                 daemon=None,
                 golden_sha256=sha256_file(temp),
-                virtual_gb=qcow2_virtual_gb(temp),
                 created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 kind="imported",
                 notes=notes,

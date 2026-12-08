@@ -21,7 +21,6 @@ from inspect_ranges._channel.mocks import HostileTransport
 from inspect_ranges._channel.vsock import HybridEndpoint
 from inspect_ranges._compiler.draws import draw_variables
 from inspect_ranges._compiler.plan import (
-    HostImage,
     PlanOptions,
     ResolvedPlan,
     Totals,
@@ -59,6 +58,8 @@ from inspect_ranges.types import (
     RangeSpec,
     Variable,
 )
+
+from tests.test_host_backend import HOST_IMAGES
 
 
 def small_spec(name: str = "lifecycle") -> RangeSpec:
@@ -1023,11 +1024,9 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
         assert runtime.up_fn is not original_up, (
             "a separated bundle derives up/down/channel seams from its channel hook"
         )
-        assert not runtime.images_on_host
-        held = {"a.qcow2": HostImage(digest="sha256:0", virtual_gb=40)}
-        assert runtime.plan_options(host_images=held).host_images == held
-        runtime.host_backend = "tests.test_host_backend.images_on_host_backend_factory"
-        assert runtime.images_on_host
+        assert runtime.plan_options().host_images is None
+        runtime.host_backend = "tests.test_host_backend.host_images_backend_factory"
+        assert runtime.plan_options().host_images == HOST_IMAGES
 
 
 def test_unresolvable_backend_refuses_at_runtime_construction(

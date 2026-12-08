@@ -20,6 +20,10 @@ The range-host extension point: a `HostBackendFactory` named by `INSPECT_RANGES_
 
 ### DoctorProbe
 
+### HostImage
+
+### read_host_images
+
 ## Provider Seam
 
 ### HostProvider

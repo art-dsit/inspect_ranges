@@ -325,7 +325,12 @@ def render_bundle(
         FileExistsError: `out` exists and is not empty.
     """
     plan = resolve_plan(spec, options)
-    _require_cached_images(spec, plan, external_attack_box=external_attack_box)
+    _require_cached_images(
+        spec,
+        plan,
+        external_attack_box=external_attack_box,
+        host_indexed=options is not None and options.host_images is not None,
+    )
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         raise FileExistsError(f"bundle directory {out} is not empty")
@@ -573,7 +578,7 @@ def render_bundle(
                         networks,
                         backings,
                         options.image_cache if options is not None else None,
-                        options.host_images if options is not None else {},
+                        options.host_images if options is not None else None,
                     )
                     for guest in plan.guests
                 ],
@@ -605,16 +610,17 @@ def render_bundle(
 
 
 def _overlay_gb(
-    guest: PlannedGuest, image_cache: Path | None, host_images: dict[str, HostImage]
+    guest: PlannedGuest,
+    image_cache: Path | None,
+    host_images: dict[str, HostImage] | None,
 ) -> int:
-    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest). The size is read from the image, or from its `host_images` record when the cache lacks the image."""
-    backing = (
-        qcow2_virtual_gb(image_cache / guest.image.file)
-        if image_cache is not None
-        else None
-    )
-    if backing is None and guest.image.file in host_images:
-        backing = host_images[guest.image.file].virtual_gb
+    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest). The size comes from the range host's image index when there is one, else from the image in the cache."""
+    backing: int | None = None
+    if host_images is not None:
+        if guest.image.file in host_images:
+            backing = host_images[guest.image.file].virtual_gb
+    elif image_cache is not None:
+        backing = qcow2_virtual_gb(image_cache / guest.image.file)
     if backing is None:
         return guest.disk_gb
     return max(guest.disk_gb, backing)
@@ -640,7 +646,7 @@ def _boot_guest(
     networks: dict[str, PlannedNetwork],
     backings: dict[str, tuple[str, str]],
     image_cache: Path | None,
-    host_images: dict[str, HostImage],
+    host_images: dict[str, HostImage] | None,
 ) -> dict[str, Any]:
     """One guest's `boot.json` entry; a Cloud Hypervisor guest also carries what its command line needs (it has no domain XML), and a realized guest carries its backing golden (verified by `up`: the overlay digest cannot see its backing).
 
@@ -704,8 +710,17 @@ def _boot_guest(
 
 
 def _require_cached_images(
-    spec: RangeSpec, plan: ResolvedPlan, *, external_attack_box: bool = False
+    spec: RangeSpec,
+    plan: ResolvedPlan,
+    *,
+    external_attack_box: bool = False,
+    host_indexed: bool = False,
 ) -> None:
+    hint = (
+        "put the image in the range host's cache and regenerate its index (`inspect-ranges images index`)"
+        if host_indexed
+        else "pull or build the image into the cache (pass --image-cache / PlanOptions.image_cache)"
+    )
     paths: dict[str, tuple[Any, ...]] = {
         host.name: ("hosts", index, "image") for index, host in enumerate(spec.hosts)
     }
@@ -725,7 +740,7 @@ def _require_cached_images(
             code="image-not-in-cache",
             path=paths[guest.name],
             message=f"image {guest.image.reference!r} for guest {guest.name!r} is not in the image cache, so the bundle cannot be self-sufficient",
-            hint="pull or build the image into the cache (pass --image-cache / PlanOptions.image_cache)",
+            hint=hint,
         )
         for guest in guests
         if guest.image.digest is None
@@ -735,7 +750,7 @@ def _require_cached_images(
             code="image-not-in-cache",
             path=(*paths[guest.name][:-1], "hardware", "disks"),
             message=f"extra-disk source {disk.image.reference!r} for guest {guest.name!r} is not in the image cache, so the bundle cannot be self-sufficient",
-            hint="pull or build the image into the cache (pass --image-cache / PlanOptions.image_cache)",
+            hint=hint,
         )
         for guest in guests
         for disk in guest.extra_disks

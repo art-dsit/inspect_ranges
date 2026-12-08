@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import TypeAdapter
+
+from .._compiler.plan import HostImage
 from .host import HostProvider
 from .leases import HostLease
 from .seams import ChannelForLease, channel_teardown
@@ -53,27 +56,39 @@ class HostBackendContext:
     """The shared state dir (`leases.json` and the CID registry live here); hand it to `LeaseStore` to reuse the lease machinery."""
 
 
+def read_host_images(path: Path) -> dict[str, HostImage]:
+    """Load a range host's image index from the JSON that `inspect-ranges images index` prints.
+
+    Args:
+        path: The index file.
+
+    Returns:
+        The index, by cache file name, for `HostBackend.host_images`.
+    """
+    return TypeAdapter(dict[str, HostImage]).validate_json(path.read_bytes())
+
+
 @dataclass(frozen=True)
 class HostBackend:
     """One resolved backend bundle: the provider plus the hooks a `HostProvider` alone cannot carry.
 
-    `channel_for_lease` is `None` for a co-resident backend (the runtime keeps its local `up`/`down`/channel seams); a separated backend supplies it and the runtime derives the swapped seams from it (`seams.py`). `reclaim` overrides the reaper's teardown-by-origin connector; left `None`, a separated backend gets the channel-teardown default and a co-resident one the reaper's direct `down`. `doctor_probe` lets `inspect-ranges doctor` check reachability. `images_on_host` declares that the range host's image cache is not the driver's.
+    `channel_for_lease` is `None` for a co-resident backend (the runtime keeps its local `up`/`down`/channel seams); a separated backend supplies it and the runtime derives the swapped seams from it (`seams.py`). `reclaim` overrides the reaper's teardown-by-origin connector; left `None`, a separated backend gets the channel-teardown default and a co-resident one the reaper's direct `down`. `doctor_probe` lets `inspect-ranges doctor` check reachability. `host_images` is the image index of a range host that has its own image cache.
 
     Raises:
-        ValueError: `images_on_host` is set on a co-resident backend.
+        ValueError: `host_images` is set on a co-resident backend.
     """
 
     provider: HostProvider
     channel_for_lease: ChannelForLease | None = None
     reclaim: ReclaimFn | None = None
     doctor_probe: DoctorProbe | None = None
-    images_on_host: bool = False
-    """The range host holds the images in a cache the driver does not share. The driver then plans an image its own cache lacks from the digest the build manifest records, or from its provenance sidecar for an image outside a build. It pulls an image that has neither record. The host's `up` hashes its copy against that digest."""
+    host_images: dict[str, HostImage] | None = None
+    """What the range host's image cache holds, by cache file name, when that cache is not the driver's (`inspect-ranges images index` on the host prints it, and `read_host_images` loads it). The driver then resolves every image from this index and does not read or pull images itself. `None` means the host boots from the driver's image cache."""
 
     def __post_init__(self) -> None:
-        if self.images_on_host and self.channel_for_lease is None:
+        if self.host_images is not None and self.channel_for_lease is None:
             raise ValueError(
-                "images_on_host needs a separated backend (channel_for_lease): "
+                "host_images needs a separated backend (channel_for_lease): "
                 "a co-resident backend boots from the driver's own image cache"
             )
 

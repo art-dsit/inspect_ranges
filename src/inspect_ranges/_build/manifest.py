@@ -127,12 +127,6 @@ class GuestRecord(BaseModel):
     """Cache file name of the captured realized image (qcow2 backed by the golden)."""
 
     realized_sha256: str
-    realized_virtual_gb: int | None = None
-    """The realized image's virtual disk size in whole GiB; `None` for manifests recorded before the size was."""
-
-    golden_virtual_gb: int | None = None
-    """The backing golden's virtual disk size in whole GiB; `None` for manifests recorded before the size was."""
-
     build_key: str
     recipes: tuple[RecipeRecord, ...]
     activities: tuple[ActivityRecord, ...] = ()
@@ -397,22 +391,6 @@ def realized_backings(manifest: "BuildManifest") -> dict[str, tuple[str, str]]:
     }
 
 
-def manifest_images(manifest: "BuildManifest") -> "dict[str, HostImage]":
-    """What the manifest records about each image, by cache file name: every guest's realized image and its backing golden."""
-    from .._compiler.plan import HostImage, image_file_name
-
-    images: dict[str, HostImage] = {}
-    for record in manifest.guests:
-        images[record.realized_file] = HostImage(
-            digest=f"sha256:{record.realized_sha256}",
-            virtual_gb=record.realized_virtual_gb,
-        )
-        images[image_file_name(record.golden_reference)] = HostImage(
-            digest=record.golden_digest, virtual_gb=record.golden_virtual_gb
-        )
-    return images
-
-
 def recorded_realized_files(build_cache: Path) -> set[str]:
     """Every realized file name any recorded manifest references (both nesting depths): the liveness set for `images prune` and the superseded annotation in `images list`."""
     files: set[str] = set()
@@ -628,7 +606,7 @@ def apply_build_manifest(
     *,
     image_cache: Path,
     build_cache: Path,
-    images_on_host: bool = False,
+    host_images: "dict[str, HostImage] | None" = None,
 ) -> "tuple[RangeSpec, frozenset[str], BuildManifest | None]":
     """The build-aware runtime gate (ratified 2026-10-17): consume a matching build manifest, or refuse.
 
@@ -692,7 +670,7 @@ def apply_build_manifest(
             ]
         )
     swapped, sections = swap_realized_spec(
-        spec, manifest, image_cache=image_cache, images_on_host=images_on_host
+        spec, manifest, image_cache=image_cache, host_images=host_images
     )
     return swapped, sections, manifest
 
@@ -726,12 +704,20 @@ def _golden_digest_sidecar_first(
     return resolve_image_reference(reference, image_cache).digest
 
 
+def _host_digest(host_images: "dict[str, HostImage]", reference: str) -> str | None:
+    """The digest a range host's image index lists for an image reference, or `None` when the index does not list it."""
+    from .._compiler.plan import image_file_name
+
+    image = host_images.get(image_file_name(reference))
+    return image.digest if image is not None else None
+
+
 def swap_realized_spec(
     spec: "RangeSpec",
     manifest: "BuildManifest",
     *,
     image_cache: Path,
-    images_on_host: bool = False,
+    host_images: "dict[str, HostImage] | None" = None,
 ) -> "tuple[RangeSpec, frozenset[str]]":
     """The gate's consumption step on an already-matched manifest: every content guest (host, router, or attack box) boots its digest-verified realized image.
 
@@ -775,17 +761,15 @@ def swap_realized_spec(
         # golden too or an unverified composition boots under a proven claim
         # (round-1 review)
         if record.golden_reference not in golden_digests:
-            golden_digests[record.golden_reference] = _golden_digest_sidecar_first(
-                record.golden_reference, image_cache
+            golden_digests[record.golden_reference] = (
+                _golden_digest_sidecar_first(record.golden_reference, image_cache)
+                if host_images is None
+                else _host_digest(host_images, record.golden_reference)
             )
         golden_digest = golden_digests[record.golden_reference]
-        if golden_digest is None and images_on_host:
-            # the host holds the golden: its verify-images hashes the backing
-            # against the manifest's digest, which boot.json carries
-            golden_digest = record.golden_digest
         if golden_digest is None:
             raise refuse(
-                f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in the image cache",
+                f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in {'the image cache' if host_images is None else 'the range host image index'}",
                 "re-derive the golden, or pull the build artifacts into the cache",
             )
         if golden_digest != record.golden_digest:
@@ -793,13 +777,18 @@ def swap_realized_spec(
                 f"the golden image {record.golden_reference!r} backing guest {host.name!r} changed since the build",
                 "the realized overlay would boot over a composition that was never verified; rebuild, or finish/revert the golden's move (an interrupted images refresh re-runs; a deliberate one wants a rebuild against the new golden)",
             )
-        realized = image_cache / record.realized_file
-        if images_on_host and not realized.is_file():
-            # the host holds the realized image: planning takes the manifest's
-            # digest (`manifest_images`) and verify-images hashes the
-            # host's copy against it
+        if host_images is not None:
+            # the host's verify-images hashes its copy against this digest
+            if _host_digest(host_images, record.realized_file) != (
+                f"sha256:{record.realized_sha256}"
+            ):
+                raise refuse(
+                    f"the range host's image index does not list the realized image {record.realized_file!r} for guest {host.name!r} at the manifest's digest",
+                    "put the build's images in the range host's cache and regenerate its index (`inspect-ranges images index`)",
+                )
             host.image = record.realized_file
             continue
+        realized = image_cache / record.realized_file
         if not realized.is_file():
             raise refuse(
                 f"the realized image {record.realized_file!r} for guest {host.name!r} is not in the image cache",

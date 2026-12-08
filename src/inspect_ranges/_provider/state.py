@@ -19,7 +19,6 @@ from inspect_ai.util._sandbox.lifecycle import (
 from .._build.manifest import (
     apply_build_manifest,
     default_build_cache,
-    load_manifest,
     realized_backings,
 )
 from .._channel.channel import MessageChannel
@@ -131,17 +130,16 @@ class SampleHandle:
 
 
 def ensure_pulled(
-    spec: "RangeSpec", *, image_cache: Path, images_on_host: bool = False
+    spec: "RangeSpec",
+    *,
+    image_cache: Path,
+    host_images: dict[str, HostImage] | None = None,
 ) -> None:
     """The implicit resolve-verify-fetch at init (Journey B): once per distinct sandbox config, before the eval UI comes up, with docker-pull-shaped progress; the warm path costs one spec hash plus artifact-presence checks and zero network. Failures surface as inspect's clean prerequisite refusals (the coded message, never a traceback) and abort the run before any sample starts."""
     from .._build.recipes import default_recipe_cache
     from .._dist.errors import DistError
     from .._dist.progress import TransferDisplay
-    from .._dist.resolve import (
-        ensure_build_available,
-        ensure_images_available,
-        host_images,
-    )
+    from .._dist.resolve import ensure_build_available, ensure_images_available
 
     display = TransferDisplay()
     try:
@@ -151,24 +149,13 @@ def ensure_pulled(
             build_cache=default_build_cache(),
             recipe_cache=default_recipe_cache(),
             progress=display,
-            images_on_host=images_on_host,
+            host_images=host_images,
         )
         # the catalog tier: images outside the build closure (the attacker's
         # default `attack`, bare-name goldens) pull the same implicit way, so
         # a clean machine's first eval needs no explicit pull verbs
         pulled_images = ensure_images_available(
-            spec,
-            image_cache=image_cache,
-            progress=display,
-            host_images=(
-                host_images(
-                    spec,
-                    load_manifest(default_build_cache(), spec.meta.name),
-                    image_cache,
-                )
-                if images_on_host
-                else None
-            ),
+            spec, image_cache=image_cache, progress=display, host_images=host_images
         )
     except DistError as error:
         display.close()
@@ -257,19 +244,9 @@ class ProviderRuntime:
         return self._resolved_backend().separated
 
     @property
-    def images_on_host(self) -> bool:
-        """Whether the selected backend declares that its range host holds the images in a cache the driver does not share (`HostBackend.images_on_host`)."""
-        return self._resolved_backend().images_on_host
-
-    def host_images(self, spec: "RangeSpec") -> dict[str, HostImage]:
-        """What planning and render use for images this driver's cache lacks (the build manifest's records, and sidecars'); empty unless the backend declares `images_on_host`."""
-        if not self.images_on_host:
-            return {}
-        from .._dist.resolve import host_images
-
-        return host_images(
-            spec, load_manifest(default_build_cache(), spec.meta.name), self.image_cache
-        )
+    def host_images(self) -> dict[str, HostImage] | None:
+        """The selected backend's range host image index (`HostBackend.host_images`); `None` when the host boots from the driver's image cache."""
+        return self._resolved_backend().host_images
 
     @property
     def admission(self) -> WeightedAdmission:
@@ -316,24 +293,18 @@ class ProviderRuntime:
         if cached is not None:
             return cached
         spec = resolver()
-        ensure_pulled(
-            spec,
-            image_cache=self.image_cache,
-            images_on_host=self.images_on_host,
-        )
+        ensure_pulled(spec, image_cache=self.image_cache, host_images=self.host_images)
         spec, realized_sections, consumed = apply_build_manifest(
             spec,
             image_cache=self.image_cache,
             build_cache=default_build_cache(),
-            images_on_host=self.images_on_host,
+            host_images=self.host_images,
         )
         backings = realized_backings(consumed) if consumed else {}
         plan = resolve_plan(
             spec,
             self.plan_options(
-                realized_sections=realized_sections,
-                realized_backings=backings,
-                host_images=self.host_images(spec),
+                realized_sections=realized_sections, realized_backings=backings
             ),
         )
         self._resolved[config] = (spec, plan, realized_sections, backings)
@@ -347,12 +318,11 @@ class ProviderRuntime:
         realized_sections: frozenset[str] = frozenset(),
         realized_backings: dict[str, tuple[str, str]] | None = None,
         draws: dict[str, int | str] | None = None,
-        host_images: dict[str, HostImage] | None = None,
     ) -> PlanOptions:
         if cid_base is None:
             return PlanOptions(
                 image_cache=self.image_cache,
-                host_images=host_images or {},
+                host_images=self.host_images,
                 evidence_capture=evidence_capture,
                 probe_segments=probe_segments,
                 realized_sections=realized_sections,
@@ -361,7 +331,7 @@ class ProviderRuntime:
             )
         return PlanOptions(
             image_cache=self.image_cache,
-            host_images=host_images or {},
+            host_images=self.host_images,
             cid_base=cid_base,
             evidence_capture=evidence_capture,
             probe_segments=probe_segments,

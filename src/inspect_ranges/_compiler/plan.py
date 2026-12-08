@@ -10,7 +10,7 @@ import json
 import re
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -58,8 +58,8 @@ class PlanOptions(BaseModel):
     image_cache: Path | None = None
     """Local image cache for digest resolution; images not found resolve with `digest: None`, loudly visible in the plan."""
 
-    host_images: "dict[str, HostImage]" = {}
-    """What is recorded about images a range host holds in a cache the driver does not share, by cache file name: an image absent from `image_cache` plans from its entry. The host's `up` hashes its own copy against the digest."""
+    host_images: "dict[str, HostImage] | None" = None
+    """The range host's image index (`HostBackend.host_images`), by cache file name. When set, images resolve from it and `image_cache` is not read: the host boots its own copies, and its `up` hashes them against these digests."""
 
     cpu_model: str = "host-passthrough"
     """Guest CPU model; checkpointed fleets use a named model (see range-build.md)."""
@@ -93,13 +93,13 @@ class PlanOptions(BaseModel):
 
 
 class HostImage(BaseModel):
-    """What a build manifest or provenance sidecar records about an image, for a driver that plans without the image."""
+    """One image in a range host's cache, as `inspect-ranges images index` lists it."""
 
     digest: str
     """The image's `sha256:` digest."""
 
     virtual_gb: int | None = None
-    """The image's virtual disk size in whole GiB; `None` when the record predates it."""
+    """The image's virtual disk size in whole GiB; `None` for an image that is not qcow2."""
 
 
 class ImageRef(BaseModel):
@@ -1060,42 +1060,16 @@ def _resolve_image(
 ) -> ImageRef:
     file = image_file_name(reference)
     digest: str | None = None
-    if cache is not None and (cache / file).is_file():
+    if host_images is not None:
+        if file in host_images:
+            digest = host_images[file].digest
+    elif cache is not None and (cache / file).is_file():
         hasher = hashlib.sha256()
         with open(cache / file, "rb") as handle:
             for chunk in iter(lambda: handle.read(1 << 22), b""):
                 hasher.update(chunk)
         digest = f"sha256:{hasher.hexdigest()}"
-    elif host_images and file in host_images:
-        digest = host_images[file].digest
     return ImageRef(reference=reference, file=file, digest=digest)
-
-
-_SIDECAR_DIGEST_FIELDS = (
-    (realized_sidecar_file_name, "sha256"),
-    (image_sidecar_file_name, "golden_sha256"),
-)
-_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
-
-
-def recorded_image(cache: Path, file: str) -> "HostImage | None":
-    """What a cache image's provenance sidecar records (the realized sidecar, else the golden one), or `None` when neither is readable."""
-    for sidecar_name, field in _SIDECAR_DIGEST_FIELDS:
-        try:
-            loaded: object = json.loads((cache / sidecar_name(file)).read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(loaded, dict):
-            continue
-        record = cast(dict[str, object], loaded)
-        recorded = record.get(field)
-        if isinstance(recorded, str) and _SHA256_HEX.fullmatch(recorded):
-            virtual_gb = record.get("virtual_gb")
-            return HostImage(
-                digest=f"sha256:{recorded}",
-                virtual_gb=virtual_gb if isinstance(virtual_gb, int) else None,
-            )
-    return None
 
 
 def guest_allocation(plan: ResolvedPlan) -> Allocation:

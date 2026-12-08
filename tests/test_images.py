@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from inspect_ranges._channel.bundle import DaemonBundleInfo, write_bundle
-from inspect_ranges._compiler.plan import qcow2_virtual_gb
 from inspect_ranges._runtime import DeriveError, derive_golden, list_images
 from inspect_ranges._runtime.images import sha256_file
 
@@ -330,6 +329,35 @@ def test_protocol_skewed_artifact_refuses(
         )
 
 
+def test_index_cmd_prints_what_read_host_images_loads(tmp_path: Path) -> None:
+    """`images index` lists each image file's digest and disk size, and the JSON it prints is what a backend loads."""
+    from click.testing import CliRunner
+    from inspect_ranges._cli.main import ranges
+    from inspect_ranges._host import HostImage, read_host_images
+
+    cache = tmp_path / "images"
+    cache.mkdir()
+    qcow2 = b"QFI\xfb" + b"\x00" * 20 + (40 << 30).to_bytes(8, "big")
+    (cache / "golden.qcow2").write_bytes(qcow2)
+    (cache / "vendor.img").write_bytes(b"raw")
+    (cache / "golden.json").write_text("{}")
+
+    result = CliRunner().invoke(
+        ranges, ["images", "index", "--image-cache", str(cache)]
+    )
+    assert result.exit_code == 0, result.output
+    index_file = tmp_path / "index.json"
+    index_file.write_text(result.output)
+    assert read_host_images(index_file) == {
+        "golden.qcow2": HostImage(
+            digest=f"sha256:{hashlib.sha256(qcow2).hexdigest()}", virtual_gb=40
+        ),
+        "vendor.img": HostImage(
+            digest=f"sha256:{hashlib.sha256(b'raw').hexdigest()}", virtual_gb=None
+        ),
+    }
+
+
 def test_list_cmd_labels_unparseable_recipe_version(
     tmp_path: Path, vendor: tuple[Path, str], artifact: Path
 ) -> None:
@@ -418,7 +446,6 @@ def test_import_image_lands_flattened_with_an_imported_sidecar(tmp_path: Path) -
     landed = cache / metadata.file
     assert landed.is_file()
     assert metadata.golden_sha256 == sha256_file(landed)
-    assert metadata.virtual_gb == qcow2_virtual_gb(landed) is not None
     info = subprocess.run(
         ["qemu-img", "info", "--output=json", str(landed)],
         check=True,
