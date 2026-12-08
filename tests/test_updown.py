@@ -319,7 +319,7 @@ def test_up_records_boot_plan_in_project_state(
 def test_overlay_size_from_a_range_host_image_index(
     cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bundle rendered from a range host image index clamps the overlay to the size the index lists, and the host refuses an overlay that an index with the wrong size left smaller than the image's disk."""
+    """A bundle rendered from a range host image index clamps the overlay to the size the index lists, and the host refuses an index entry whose size or digest does not match its copy."""
     import json
 
     from inspect_ranges._runtime.images import index_images
@@ -347,6 +347,14 @@ def test_overlay_size_from_a_range_host_image_index(
         UpError, match=r"\[verify-images\] guest 'web'.*40 GiB disk.*images index"
     ):
         up(rendered("wrong", wrong), options(cache, tmp_path), runner=FakeDocker())
+
+    stale = index | {
+        "tiny-golden.qcow2": index["tiny-golden.qcow2"].model_copy(
+            update={"digest": f"sha256:{'0' * 64}"}
+        )
+    }
+    with pytest.raises(UpError, match=r"\[verify-images\] guest 'web'"):
+        up(rendered("stale", stale), options(cache, tmp_path), runner=FakeDocker())
 
     bundle = rendered("indexed", index)
     boot = json.loads((bundle / "boot.json").read_text())

@@ -25,6 +25,9 @@ ReclaimFn = Callable[[HostLease, Path], None]
 DoctorProbe = Callable[[], str | None]
 """An optional reachability probe for `inspect-ranges doctor`: `None` when healthy, else the failure detail."""
 
+HostImagesLoader = Callable[[], dict[str, HostImage]]
+"""Returns a range host's image index, by cache file name."""
+
 _GRAMMAR = (
     "(expected 'local', 'uds:<socket>', or a backend factory as "
     "'<module>.<factory>[:<config>]')"
@@ -82,8 +85,8 @@ class HostBackend:
     channel_for_lease: ChannelForLease | None = None
     reclaim: ReclaimFn | None = None
     doctor_probe: DoctorProbe | None = None
-    host_images: dict[str, HostImage] | None = None
-    """What the range host's image cache holds, by cache file name, when that cache is not the driver's (`inspect-ranges images index` on the host prints it, and `read_host_images` loads it). The driver then resolves every image from this index and does not read or pull images itself. `None` means the host boots from the driver's image cache."""
+    host_images: HostImagesLoader | None = None
+    """Loads the index of the range host's image cache, when that cache is not the driver's (`inspect-ranges images index` on the host prints it, and `read_host_images` loads it). The driver calls it once, before planning, then resolves every image from the index and does not read or pull images itself. The reaper and `doctor` do not call it. `None` means the host boots from the driver's image cache."""
 
     def __post_init__(self) -> None:
         if self.host_images is not None and self.channel_for_lease is None:

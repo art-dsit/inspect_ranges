@@ -61,6 +61,8 @@ def separated_backend_factory(ctx: HostBackendContext) -> HostBackend:
 
 
 HOST_IMAGES = {"a.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)}
+HOST_IMAGES_LOADS: list[str] = []
+"""One entry per call of the test backend's index loader: the origin it was resolved for."""
 
 
 def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
@@ -70,7 +72,7 @@ def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
         channel_for_lease=lambda lease: MessageChannel(
             _NeverTransport(), label=lease.project
         ),
-        host_images=HOST_IMAGES,
+        host_images=lambda: HOST_IMAGES_LOADS.append(ctx.origin) or HOST_IMAGES,
     )
 
 
@@ -148,10 +150,20 @@ def test_uds_resolves_to_the_separated_bundle(tmp_path: Path) -> None:
     assert bundle.host_images is None, "a uds host shares the driver's image cache"
 
 
+def test_resolving_a_backend_does_not_load_its_host_images(tmp_path: Path) -> None:
+    """The reaper and `doctor` resolve a backend where its index may not be available: resolution and the reclaimer leave the loader alone."""
+    origin = "tests.test_host_backend.host_images_backend_factory:unloaded"
+    bundle = resolve_host_backend(origin, tmp_path)
+    assert bundle.reclaimer() is not None
+    assert origin not in HOST_IMAGES_LOADS
+    assert bundle.host_images is not None
+    assert bundle.host_images() == HOST_IMAGES
+
+
 def test_host_images_need_a_separated_backend(tmp_path: Path) -> None:
     context = HostBackendContext(origin="x.y", config=None, state_dir=tmp_path)
     with pytest.raises(ValueError, match="host_images needs a separated backend"):
-        HostBackend(provider=_StubProvider(context), host_images=HOST_IMAGES)
+        HostBackend(provider=_StubProvider(context), host_images=lambda: HOST_IMAGES)
 
 
 def test_custom_value_resolves_through_its_factory(tmp_path: Path) -> None:

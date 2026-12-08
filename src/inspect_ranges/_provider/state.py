@@ -197,6 +197,7 @@ class ProviderRuntime:
         """The pinned attack-box origins whose release eval init fetched and whose host probe passed in this run."""
         self.attack_box_probe_lock = asyncio.Lock()
         """Serializes the fetch-and-probe, so concurrent task inits pay the cold download once."""
+        self._host_images: "tuple[HostBackend, dict[str, HostImage]] | None" = None
         self.host_backend = os.environ.get("INSPECT_RANGES_HOST", "local")
         self._admission: WeightedAdmission | None = None
         self._allocator: CidAllocator | None = None
@@ -245,8 +246,13 @@ class ProviderRuntime:
 
     @property
     def host_images(self) -> dict[str, HostImage] | None:
-        """The selected backend's range host image index (`HostBackend.host_images`); `None` when the host boots from the driver's image cache."""
-        return self._resolved_backend().host_images
+        """The selected backend's range host image index (`HostBackend.host_images`, loaded once per backend); `None` when the host boots from the driver's image cache."""
+        backend = self._resolved_backend()
+        if backend.host_images is None:
+            return None
+        if self._host_images is None or self._host_images[0] is not backend:
+            self._host_images = (backend, backend.host_images())
+        return self._host_images[1]
 
     @property
     def admission(self) -> WeightedAdmission:

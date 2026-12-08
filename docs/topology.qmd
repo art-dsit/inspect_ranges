@@ -115,16 +115,18 @@ A range host on another machine has its own image cache. Give the backend that c
 inspect-ranges images index > images-index.json
 ```
 
-Then load it in the factory:
+Then give the backend a loader for it:
 
 ``` {.python .fragment}
 from inspect_ranges.host import read_host_images
 
 HostBackend(
     ...,
-    host_images=read_host_images(Path("images-index.json")),
+    host_images=lambda: read_host_images(Path("images-index.json")),
 )
 ```
+
+The driver calls the loader once, before planning. The reaper and `doctor` do not call it, so they work where the index is not available.
 
 The index lists each image's digest and disk size. The driver plans from it and does not read or pull images. For a built range the driver still needs the build manifest, and it refuses to plan when the index does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so an index that has fallen behind the cache refuses at boot.
 

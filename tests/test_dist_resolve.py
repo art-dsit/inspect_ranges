@@ -860,11 +860,20 @@ def test_host_image_index_plans_a_built_range_from_its_manifest(
             )
         assert refusal.value.issues[0].code == "range-not-built"
 
-    with pytest.raises(DistError) as pull_refusal:
-        ensure_build_available(
-            spec, image_cache=images, build_cache=builds, recipe_cache=recipes
-        )
-    assert pull_refusal.value.code == "never-pull"
+    cases: list[tuple[Path, dict[str, HostImage] | None]] = [
+        (builds, None),  # no index: the images are missing
+        (tmp_path / "no-builds", index),  # an index, but no manifest
+    ]
+    for build_cache, host_images in cases:
+        with pytest.raises(DistError) as pull_refusal:
+            ensure_build_available(
+                spec,
+                image_cache=images,
+                build_cache=build_cache,
+                recipe_cache=recipes,
+                host_images=host_images,
+            )
+        assert pull_refusal.value.code == "never-pull"
 
 
 def test_host_image_index_stops_the_catalog_pull(
