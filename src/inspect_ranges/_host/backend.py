@@ -68,7 +68,7 @@ class HostBackend:
     reclaim: ReclaimFn | None = None
     doctor_probe: DoctorProbe | None = None
     images_on_host: bool = False
-    """The range host holds the images in a cache the driver does not share. The driver then plans an image its own cache lacks from the digest the build manifest records, or its provenance sidecar for an image outside a build, and never pulls it. The host's `up` hashes its copy against that digest."""
+    """The range host holds the images in a cache the driver does not share. The driver then plans an image its own cache lacks from the digest the build manifest records, or from its provenance sidecar for an image outside a build. It pulls an image that has neither record. The host's `up` hashes its copy against that digest."""
 
     def __post_init__(self) -> None:
         if self.images_on_host and self.channel_for_lease is None:
