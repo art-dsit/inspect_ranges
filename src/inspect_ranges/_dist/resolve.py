@@ -369,7 +369,7 @@ def ensure_images_available(
     *,
     image_cache: Path,
     progress: "ProgressFn | None" = None,
-    images_on_host: bool = False,
+    host_digests: dict[str, str] | None = None,
 ) -> list[str]:
     """The catalog tier of the provider's implicit fetch: every image this spec renders with that is absent from the cache pulls through the search path (the clean-machine `inspect eval` path: the attacker's default `attack`, goldens by bare name); returns what was pulled, `[]` on the warm path (zero network).
 
@@ -379,7 +379,8 @@ def ensure_images_available(
     missing = [
         name
         for name in catalog_image_references(spec)
-        if not _image_present(image_cache, image_cache_file(name), images_on_host)
+        if not (image_cache / image_cache_file(name)).is_file()
+        and image_cache_file(name) not in (host_digests or {})
     ]
     if not missing:
         return []
@@ -426,15 +427,6 @@ def host_image_digests(
     if manifest is not None:
         digests.update(manifest_image_digests(manifest))
     return digests
-
-
-def _image_present(image_cache: Path, file: str, images_on_host: bool) -> bool:
-    """Whether the cache holds an image, or (`images_on_host`) at least the sidecar recording its digest."""
-    from .._compiler.plan import recorded_image_digest
-
-    if (image_cache / file).is_file():
-        return True
-    return images_on_host and recorded_image_digest(image_cache, file) is not None
 
 
 def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:

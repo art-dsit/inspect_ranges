@@ -19,6 +19,7 @@ from inspect_ai.util._sandbox.lifecycle import (
 from .._build.manifest import (
     apply_build_manifest,
     default_build_cache,
+    load_manifest,
     realized_backings,
 )
 from .._channel.channel import MessageChannel
@@ -131,7 +132,11 @@ def ensure_pulled(
     from .._build.recipes import default_recipe_cache
     from .._dist.errors import DistError
     from .._dist.progress import TransferDisplay
-    from .._dist.resolve import ensure_build_available, ensure_images_available
+    from .._dist.resolve import (
+        ensure_build_available,
+        ensure_images_available,
+        host_image_digests,
+    )
 
     display = TransferDisplay()
     try:
@@ -150,7 +155,15 @@ def ensure_pulled(
             spec,
             image_cache=image_cache,
             progress=display,
-            images_on_host=images_on_host,
+            host_digests=(
+                host_image_digests(
+                    spec,
+                    load_manifest(default_build_cache(), spec.meta.name),
+                    image_cache,
+                )
+                if images_on_host
+                else None
+            ),
         )
     except DistError as error:
         display.close()

@@ -812,6 +812,7 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
     from inspect_ranges._dist.resolve import (
         NEVER_PULL_ENV,
         ensure_build_available,
+        ensure_images_available,
         host_image_digests,
     )
     from inspect_ranges.types import IssueError, RangeSpec
@@ -838,6 +839,7 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
     )
     assert manifest is not None
     digests = host_image_digests(swapped, manifest, images)
+    assert ensure_images_available(spec, image_cache=images, host_digests=digests) == []
     plan = resolve_plan(
         swapped,
         PlanOptions(
@@ -861,10 +863,10 @@ def test_images_on_host_plans_a_built_range_from_its_manifest(
     assert gate_refusal.value.issues[0].code == "range-not-built"
 
 
-def test_images_on_host_accepts_a_sidecar_for_a_catalog_image(
+def test_host_digests_stand_in_for_a_catalog_image(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Outside a build the provenance sidecar stands in for the image, only under `images_on_host`: an image with neither still pulls."""
+    """Outside a build the provenance sidecar's digest stands in for the image, only when the caller passes the host's digests: an image with neither still pulls."""
     from inspect_ranges._dist.errors import DistError
     from inspect_ranges._dist.resolve import (
         NEVER_PULL_ENV,
@@ -879,14 +881,19 @@ def test_images_on_host_accepts_a_sidecar_for_a_catalog_image(
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
     for name in catalog_image_references(spec):
         with pytest.raises(DistError, match="never-pull"):
-            ensure_images_available(spec, image_cache=images, images_on_host=True)
+            ensure_images_available(
+                spec,
+                image_cache=images,
+                host_digests=host_image_digests(spec, None, images),
+            )
         (images / f"{name}.json").write_text(json.dumps({"golden_sha256": "ab" * 32}))
 
-    assert ensure_images_available(spec, image_cache=images, images_on_host=True) == []
-    assert host_image_digests(spec, None, images) == {
+    digests = host_image_digests(spec, None, images)
+    assert digests == {
         f"{name}.qcow2": f"sha256:{'ab' * 32}"
         for name in catalog_image_references(spec)
     }
+    assert ensure_images_available(spec, image_cache=images, host_digests=digests) == []
     with pytest.raises(DistError, match="never-pull"):
         ensure_images_available(spec, image_cache=images)
 
