@@ -95,10 +95,10 @@ class PlanOptions(BaseModel):
 class HostImage(BaseModel):
     """One image in a range host's cache, as `inspect-ranges images index` lists it."""
 
-    digest: str
+    digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     """The image's `sha256:` digest."""
 
-    virtual_gb: int | None = None
+    virtual_gb: int | None = Field(default=None, ge=1)
     """The image's virtual disk size in whole GiB; `None` for an image that is not qcow2."""
 
 

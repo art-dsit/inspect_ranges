@@ -357,6 +357,14 @@ def test_index_cmd_prints_what_read_host_images_loads(tmp_path: Path) -> None:
         ),
     }
 
+    for entry in (
+        {"digest": "sha256:abc"},
+        {"digest": "sha256:" + "a" * 64, "virtual_gb": 0},
+    ):
+        index_file.write_text(json.dumps({"golden.qcow2": entry}))
+        with pytest.raises(ValueError):
+            read_host_images(index_file)
+
 
 def test_list_cmd_labels_unparseable_recipe_version(
     tmp_path: Path, vendor: tuple[Path, str], artifact: Path

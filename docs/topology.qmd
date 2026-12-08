@@ -128,6 +128,8 @@ HostBackend(
 
 The index lists each image's digest and disk size. The driver plans from it and does not read or pull images. For a built range the driver still needs the build manifest, and it refuses to plan when the index does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so an index that has fallen behind the cache refuses at boot.
 
+Print the index when you seed the host, before any agent has run on it, and keep it with the driver. The driver has nothing else to check an image outside a build against, such as the attack box, so it takes that image's digest from the index.
+
 Two requirements make crash recovery work:
 
 - **Stamp the origin.** The provider must record `ctx.origin` verbatim as each lease's origin (`LeaseStore.acquire(origin=...)`). The value is the self-describing teardown address: a fresh process re-resolves it by import alone. Extra placement data (instance id, region) rides inside the config portion of the value.
