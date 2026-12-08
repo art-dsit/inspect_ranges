@@ -109,10 +109,10 @@ def fleet(ctx: HostBackendContext) -> HostBackend:
 
 `provider` is the `HostProvider`. `channel_for_lease` marks the backend separated: supply it and the runtime derives its boot, teardown, and per-guest channel seams from it, the way the `uds:` backend is built; leave it `None` for a co-resident backend. A separated backend implements one `Transport` (per-endpoint `connect`) and wraps it in `MessageChannel`, inheriting the whole wire discipline: request ids with idempotent resend, retries, layered budgets, and strict validation of every reply as untrusted input. The optional `reclaim` overrides the reaper's teardown connector, and `doctor_probe` gives `inspect-ranges doctor` a reachability check.
 
-A range host on another machine has its own image cache. Give the backend that cache's index as `host_images`, and the driver does not need the images. Print the index on the host after seeding its cache:
+A range host on another machine has its own image cache. Give the backend a list of that cache's images as `host_images`, and the driver does not need the images. Print the list on the host after seeding its cache:
 
 ``` {.bash .fragment}
-inspect-ranges images index > images-index.json
+inspect-ranges images list --json > host-images.json
 ```
 
 Then give the backend a loader for it:
@@ -122,15 +122,15 @@ from inspect_ranges.host import read_host_images
 
 HostBackend(
     ...,
-    host_images=lambda: read_host_images(Path("images-index.json")),
+    host_images=lambda: read_host_images(Path("host-images.json")),
 )
 ```
 
-The driver calls the loader once, before planning. The reaper and `doctor` do not call it, so they work where the index is not available.
+The driver calls the loader once, before planning. The reaper and `doctor` do not call it, so they work where the list is not available.
 
-The index lists each image's digest and disk size. The driver plans from it and does not read or pull images. For a built range the driver still needs the build manifest, and it refuses to plan when the index does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so an index that has fallen behind the cache refuses at boot.
+The list gives each image's digest and disk size. The driver plans from it and does not read or pull images. For a built range the driver still needs the build manifest, and it refuses to plan when the list does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so a list that has fallen behind the cache refuses at boot.
 
-Print the index when you seed the host, before any agent has run on it, and keep it with the driver. The driver has nothing else to check an image outside a build against, such as the attack box, so it takes that image's digest from the index.
+Print the list when you seed the host, before any agent has run on it, and keep it with the driver. The driver has nothing else to check an image outside a build against, such as the attack box, so it takes that image's digest from the list.
 
 Two requirements make crash recovery work:
 

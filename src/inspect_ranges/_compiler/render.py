@@ -329,7 +329,7 @@ def render_bundle(
         spec,
         plan,
         external_attack_box=external_attack_box,
-        host_indexed=options is not None and options.host_images is not None,
+        host_listed=options is not None and options.host_images is not None,
     )
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
@@ -614,7 +614,7 @@ def _overlay_gb(
     image_cache: Path | None,
     host_images: dict[str, HostImage] | None,
 ) -> int:
-    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest). The size comes from the range host's image index when there is one, else from the image in the cache."""
+    """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest). The size comes from the range host's image list when there is one, else from the image in the cache."""
     backing: int | None = None
     if host_images is not None:
         if guest.image.file in host_images:
@@ -714,11 +714,11 @@ def _require_cached_images(
     plan: ResolvedPlan,
     *,
     external_attack_box: bool = False,
-    host_indexed: bool = False,
+    host_listed: bool = False,
 ) -> None:
     hint = (
-        "put the image in the range host's cache and regenerate its index (`inspect-ranges images index`)"
-        if host_indexed
+        "put the image in the range host's cache and print its image list again (`inspect-ranges images list --json`)"
+        if host_listed
         else "pull or build the image into the cache (pass --image-cache / PlanOptions.image_cache)"
     )
     paths: dict[str, tuple[Any, ...]] = {

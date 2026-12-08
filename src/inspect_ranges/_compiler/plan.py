@@ -59,7 +59,7 @@ class PlanOptions(BaseModel):
     """Local image cache for digest resolution; images not found resolve with `digest: None`, loudly visible in the plan."""
 
     host_images: "dict[str, HostImage] | None" = None
-    """The range host's image index (`HostBackend.host_images`), by cache file name. When set, images resolve from it and `image_cache` is not read: the host boots its own copies, and its `up` hashes them against these digests."""
+    """The range host's image list (`HostBackend.host_images`), by cache file name. When set, images resolve from it and `image_cache` is not read: the host boots its own copies, and its `up` hashes them against these digests."""
 
     cpu_model: str = "host-passthrough"
     """Guest CPU model; checkpointed fleets use a named model (see range-build.md)."""
@@ -93,7 +93,7 @@ class PlanOptions(BaseModel):
 
 
 class HostImage(BaseModel):
-    """One image in a range host's cache, as `inspect-ranges images index` lists it."""
+    """One image in a range host's cache, as `inspect-ranges images list --json` lists it."""
 
     digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     """The image's `sha256:` digest."""

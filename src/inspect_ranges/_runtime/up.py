@@ -922,13 +922,13 @@ def up(
                     guest=guest.name,
                 )
         # render clamps to the size the driver read: from its own copy of the
-        # image, or from a range host image index, which can be wrong
+        # image, or from a range host image list, which can be wrong
         virtual_gb = qcow2_virtual_gb(image)
         if virtual_gb is not None and guest.overlay_gb < virtual_gb:
             raise UpError(
                 "verify-images",
                 f"image {guest.image_file} has a {virtual_gb} GiB disk but the bundle's overlay is {guest.overlay_gb} GiB, "
-                "which would truncate the guest's disk; regenerate the range host's image index (`inspect-ranges images index`)",
+                "which would truncate the guest's disk; print the range host's image list again (`inspect-ranges images list --json`)",
                 guest=guest.name,
             )
         for disk in guest.extra_disks:

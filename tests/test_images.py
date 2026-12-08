@@ -329,8 +329,8 @@ def test_protocol_skewed_artifact_refuses(
         )
 
 
-def test_index_cmd_prints_what_read_host_images_loads(tmp_path: Path) -> None:
-    """`images index` lists each image file's digest and disk size, and the JSON it prints is what a backend loads."""
+def test_list_json_prints_what_read_host_images_loads(tmp_path: Path) -> None:
+    """`images list --json` gives each image file's digest and disk size, and a backend loads what it prints."""
     from click.testing import CliRunner
     from inspect_ranges._cli.main import ranges
     from inspect_ranges._host import HostImage, read_host_images
@@ -343,12 +343,12 @@ def test_index_cmd_prints_what_read_host_images_loads(tmp_path: Path) -> None:
     (cache / "golden.json").write_text("{}")
 
     result = CliRunner().invoke(
-        ranges, ["images", "index", "--image-cache", str(cache)]
+        ranges, ["images", "list", "--json", "--image-cache", str(cache)]
     )
     assert result.exit_code == 0, result.output
-    index_file = tmp_path / "index.json"
-    index_file.write_text(result.output)
-    assert read_host_images(index_file) == {
+    listing = tmp_path / "host-images.json"
+    listing.write_text(result.output)
+    assert read_host_images(listing) == {
         "golden.qcow2": HostImage(
             digest=f"sha256:{hashlib.sha256(qcow2).hexdigest()}", virtual_gb=40
         ),
@@ -361,9 +361,9 @@ def test_index_cmd_prints_what_read_host_images_loads(tmp_path: Path) -> None:
         {"digest": "sha256:abc"},
         {"digest": "sha256:" + "a" * 64, "virtual_gb": 0},
     ):
-        index_file.write_text(json.dumps({"golden.qcow2": entry}))
+        listing.write_text(json.dumps({"golden.qcow2": entry}))
         with pytest.raises(ValueError):
-            read_host_images(index_file)
+            read_host_images(listing)
 
 
 def test_list_cmd_labels_unparseable_recipe_version(

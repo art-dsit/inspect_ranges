@@ -802,10 +802,10 @@ def test_warm_path_heals_pruned_artifacts(
     assert load_manifest(builds, "distfix") is not None
 
 
-def test_host_image_index_plans_a_built_range_from_its_manifest(
+def test_host_image_list_plans_a_built_range_from_its_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With a range host image index a driver needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, and the gate refuses an index that does not hold the build's images at the manifest's digests."""
+    """With a range host image list a driver needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, and the gate refuses a list that does not hold the build's images at the manifest's digests."""
     from inspect_ranges._build.manifest import apply_build_manifest, load_manifest
     from inspect_ranges._compiler import PlanOptions, resolve_plan
     from inspect_ranges._dist.errors import DistError
@@ -822,7 +822,7 @@ def test_host_image_index_plans_a_built_range_from_its_manifest(
     assert manifest is not None
     record = manifest.guests[0]
     realized = HostImage(digest=f"sha256:{record.realized_sha256}")
-    index = {
+    listed = {
         record.realized_file: realized,
         "focal-guest.qcow2": HostImage(digest=record.golden_digest),
     }
@@ -833,26 +833,26 @@ def test_host_image_index_plans_a_built_range_from_its_manifest(
             image_cache=images,
             build_cache=builds,
             recipe_cache=recipes,
-            host_images=index,
+            host_images=listed,
         )
         is None
     )
     swapped, sections, _ = apply_build_manifest(
-        spec, image_cache=images, build_cache=builds, host_images=index
+        spec, image_cache=images, build_cache=builds, host_images=listed
     )
     plan = resolve_plan(
         swapped,
-        PlanOptions(image_cache=images, host_images=index, realized_sections=sections),
+        PlanOptions(image_cache=images, host_images=listed, realized_sections=sections),
     )
     planned = {guest.image.file: guest.image.digest for guest in plan.guests}
     assert planned[record.realized_file] == realized.digest
 
     stale = HostImage(digest=f"sha256:{'0' * 64}")
     for wrong, reason in [
-        ({"focal-guest.qcow2": index["focal-guest.qcow2"]}, "does not list"),
-        (index | {record.realized_file: stale}, "does not list"),
-        ({record.realized_file: realized}, "not in the range host image index"),
-        (index | {"focal-guest.qcow2": stale}, "changed since the build"),
+        ({"focal-guest.qcow2": listed["focal-guest.qcow2"]}, "does not list"),
+        (listed | {record.realized_file: stale}, "does not list"),
+        ({record.realized_file: realized}, "not in the range host image list"),
+        (listed | {"focal-guest.qcow2": stale}, "changed since the build"),
     ]:
         with pytest.raises(IssueError, match=reason) as refusal:
             apply_build_manifest(
@@ -861,8 +861,8 @@ def test_host_image_index_plans_a_built_range_from_its_manifest(
         assert refusal.value.issues[0].code == "range-not-built"
 
     cases: list[tuple[Path, dict[str, HostImage] | None]] = [
-        (builds, None),  # no index: the images are missing
-        (tmp_path / "no-builds", index),  # an index, but no manifest
+        (builds, None),  # no list: the images are missing
+        (tmp_path / "no-builds", listed),  # a list, but no manifest
     ]
     for build_cache, host_images in cases:
         with pytest.raises(DistError) as pull_refusal:
@@ -876,10 +876,10 @@ def test_host_image_index_plans_a_built_range_from_its_manifest(
         assert pull_refusal.value.code == "never-pull"
 
 
-def test_host_image_index_stops_the_catalog_pull(
+def test_host_image_list_stops_the_catalog_pull(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A driver with a range host image index does not pull catalog images: a copy in its own cache would not reach the host."""
+    """A driver with a range host image list does not pull catalog images: a copy in its own cache would not reach the host."""
     from inspect_ranges._dist.errors import DistError
     from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_images_available
 

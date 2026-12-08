@@ -78,7 +78,7 @@ def test_egress_uplink_derived_from_modes(cache: Path) -> None:
 
 
 def test_host_images_replace_the_cache_for_digests(tmp_path: Path) -> None:
-    """With a range host image index, an image's digest is the index's whether or not the driver's cache holds a copy, and an image the index does not list has none."""
+    """With a range host image list, an image's digest is the list's whether or not the driver's cache holds a copy, and an image that is not in the list has none."""
     images = tmp_path / "images"
     images.mkdir()
     (images / "remote-image.qcow2").write_bytes(b"the driver's copy")
@@ -97,7 +97,7 @@ def test_host_images_replace_the_cache_for_digests(tmp_path: Path) -> None:
     with pytest.raises(IssueError, match="not in the image cache") as refusal:
         render_bundle(spec, tmp_path / "bundle", PlanOptions(host_images={}))
     assert refusal.value.issues[0].code == "image-not-in-cache"
-    assert "images index" in (refusal.value.issues[0].hint or "")
+    assert "images list --json" in (refusal.value.issues[0].hint or "")
 
 
 def test_image_cache_miss_is_loud(cache: Path, tmp_path: Path) -> None:

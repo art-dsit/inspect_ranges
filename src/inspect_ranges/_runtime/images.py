@@ -608,8 +608,8 @@ _IMPORT_SOURCE_NAME = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 """Provenance file names recorded by an import must satisfy the publish-side cache-name grammar, or the sidecar could never encode."""
 
 
-def index_images(cache: Path) -> dict[str, HostImage]:
-    """The cache's image index: every image file's digest and virtual disk size, by file name. A backend whose range host has its own image cache hands this to the driver (`HostBackend.host_images`).
+def list_host_images(cache: Path) -> dict[str, HostImage]:
+    """Every image file in the cache with its digest and virtual disk size, by file name. Hashes each file. A backend whose range host has its own image cache hands this to the driver (`HostBackend.host_images`).
 
     Args:
         cache: The image cache directory.
@@ -617,6 +617,8 @@ def index_images(cache: Path) -> dict[str, HostImage]:
     Returns:
         One entry per `.qcow2`, `.img` and `.iso` file in the cache.
     """
+    if not cache.is_dir():
+        return {}
     return {
         path.name: HostImage(
             digest=f"sha256:{sha256_file(path)}", virtual_gb=qcow2_virtual_gb(path)

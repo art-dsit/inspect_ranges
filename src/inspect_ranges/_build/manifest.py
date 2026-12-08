@@ -705,7 +705,7 @@ def _golden_digest_sidecar_first(
 
 
 def _host_digest(host_images: "dict[str, HostImage]", reference: str) -> str | None:
-    """The digest a range host's image index lists for an image reference, or `None` when the index does not list it."""
+    """The digest a range host's image list gives for an image reference, or `None` when the image is not in it."""
     from .._compiler.plan import image_file_name
 
     image = host_images.get(image_file_name(reference))
@@ -769,7 +769,7 @@ def swap_realized_spec(
         golden_digest = golden_digests[record.golden_reference]
         if golden_digest is None:
             raise refuse(
-                f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in {'the image cache' if host_images is None else 'the range host image index'}",
+                f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in {'the image cache' if host_images is None else 'the range host image list'}",
                 "re-derive the golden, or pull the build artifacts into the cache",
             )
         if golden_digest != record.golden_digest:
@@ -783,8 +783,8 @@ def swap_realized_spec(
                 f"sha256:{record.realized_sha256}"
             ):
                 raise refuse(
-                    f"the range host's image index does not list the realized image {record.realized_file!r} for guest {host.name!r} at the manifest's digest",
-                    "put the build's images in the range host's cache and regenerate its index (`inspect-ranges images index`)",
+                    f"the range host's image list does not list the realized image {record.realized_file!r} for guest {host.name!r} at the manifest's digest",
+                    "put the build's images in the range host's cache and print its image list again (`inspect-ranges images list --json`)",
                 )
             host.image = record.realized_file
             continue

@@ -316,21 +316,21 @@ def test_up_records_boot_plan_in_project_state(
     assert recorded.read_bytes() == (bundle / "boot.json").read_bytes()
 
 
-def test_overlay_size_from_a_range_host_image_index(
+def test_overlay_size_from_a_range_host_image_list(
     cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A bundle rendered from a range host image index clamps the overlay to the size the index lists, and the host refuses an index entry whose size or digest does not match its copy."""
+    """A bundle rendered from a range host image list clamps the overlay to the size the list gives, and the host refuses an entry whose size or digest does not match its copy."""
     import json
 
-    from inspect_ranges._runtime.images import index_images
+    from inspect_ranges._runtime.images import list_host_images
 
     qcow2 = b"QFI\xfb" + (3).to_bytes(4, "big") + b"\x00" * 16
     qcow2 += (40 << 30).to_bytes(8, "big")
     (cache / "tiny-golden.qcow2").write_bytes(qcow2)
-    index = index_images(cache)
-    assert index["tiny-golden.qcow2"].virtual_gb == 40
-    wrong = index | {
-        "tiny-golden.qcow2": index["tiny-golden.qcow2"].model_copy(
+    listed = list_host_images(cache)
+    assert listed["tiny-golden.qcow2"].virtual_gb == 40
+    wrong = listed | {
+        "tiny-golden.qcow2": listed["tiny-golden.qcow2"].model_copy(
             update={"virtual_gb": 10}
         )
     }
@@ -344,19 +344,19 @@ def test_overlay_size_from_a_range_host_image_index(
         return tmp_path / name
 
     with pytest.raises(
-        UpError, match=r"\[verify-images\] guest 'web'.*40 GiB disk.*images index"
+        UpError, match=r"\[verify-images\] guest 'web'.*40 GiB disk.*images list --json"
     ):
         up(rendered("wrong", wrong), options(cache, tmp_path), runner=FakeDocker())
 
-    stale = index | {
-        "tiny-golden.qcow2": index["tiny-golden.qcow2"].model_copy(
+    stale = listed | {
+        "tiny-golden.qcow2": listed["tiny-golden.qcow2"].model_copy(
             update={"digest": f"sha256:{'0' * 64}"}
         )
     }
     with pytest.raises(UpError, match=r"\[verify-images\] guest 'web'"):
         up(rendered("stale", stale), options(cache, tmp_path), runner=FakeDocker())
 
-    bundle = rendered("indexed", index)
+    bundle = rendered("listed", listed)
     boot = json.loads((bundle / "boot.json").read_text())
     assert {guest["name"]: guest["overlay_gb"] for guest in boot["guests"]}["web"] == 40
     ready_probes(monkeypatch)

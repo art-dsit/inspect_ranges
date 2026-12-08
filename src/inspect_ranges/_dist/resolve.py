@@ -325,8 +325,8 @@ def ensure_build_available(
     if (
         manifest is not None
         and manifest.spec_sha256 == spec_sha256(spec)
-        # with a range host image index the driver needs the manifest alone;
-        # the gate checks the index against it
+        # with a range host image list the driver needs the manifest alone;
+        # the gate checks the list against it
         and (host_images is not None or _artifacts_present(manifest, image_cache))
     ):
         # warm: one hash plus presence checks, zero network; a pruned artifact

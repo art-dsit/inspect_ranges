@@ -246,7 +246,7 @@ class ProviderRuntime:
 
     @property
     def host_images(self) -> dict[str, HostImage] | None:
-        """The selected backend's range host image index (`HostBackend.host_images`, loaded once per backend); `None` when the host boots from the driver's image cache."""
+        """The selected backend's range host image list (`HostBackend.host_images`, loaded once per backend); `None` when the host boots from the driver's image cache."""
         backend = self._resolved_backend()
         if backend.host_images is None:
             return None

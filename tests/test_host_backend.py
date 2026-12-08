@@ -62,7 +62,7 @@ def separated_backend_factory(ctx: HostBackendContext) -> HostBackend:
 
 HOST_IMAGES = {"a.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)}
 HOST_IMAGES_LOADS: list[str] = []
-"""One entry per call of the test backend's index loader: the origin it was resolved for."""
+"""One entry per call of the test backend's image list loader: the origin it was resolved for."""
 
 
 def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
@@ -151,7 +151,7 @@ def test_uds_resolves_to_the_separated_bundle(tmp_path: Path) -> None:
 
 
 def test_resolving_a_backend_does_not_load_its_host_images(tmp_path: Path) -> None:
-    """The reaper and `doctor` resolve a backend where its index may not be available: resolution and the reclaimer leave the loader alone."""
+    """The reaper and `doctor` resolve a backend where its image list may not be available: resolution and the reclaimer leave the loader alone."""
     origin = "tests.test_host_backend.host_images_backend_factory:unloaded"
     bundle = resolve_host_backend(origin, tmp_path)
     assert bundle.reclaimer() is not None
