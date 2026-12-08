@@ -320,7 +320,7 @@ def ensure_build_available(
     if (
         manifest is not None
         and manifest.spec_sha256 == spec_sha256(spec)
-        and _artifacts_present(manifest, image_cache, images_on_host)
+        and (images_on_host or _artifacts_present(manifest, image_cache))
     ):
         # warm: one hash plus presence checks, zero network; a pruned artifact
         # falls through to the pull, which heals it (round-4 N2)
@@ -410,6 +410,24 @@ def ensure_images_available(
     return missing
 
 
+def host_image_digests(
+    spec: RangeSpec, manifest: BuildManifest | None, image_cache: Path
+) -> dict[str, str]:
+    """The recorded digests a driver plans with when the range host holds the images (`PlanOptions.host_image_digests`): the build manifest's for built guests, and the provenance sidecar's for each image outside the build."""
+    from .._build.manifest import manifest_image_digests
+    from .._compiler.plan import recorded_image_digest
+
+    digests: dict[str, str] = {}
+    for name in catalog_image_references(spec):
+        file = image_cache_file(name)
+        recorded = recorded_image_digest(image_cache, file)
+        if recorded is not None:
+            digests[file] = recorded
+    if manifest is not None:
+        digests.update(manifest_image_digests(manifest))
+    return digests
+
+
 def _image_present(image_cache: Path, file: str, images_on_host: bool) -> bool:
     """Whether the cache holds an image, or (`images_on_host`) at least the sidecar recording its digest."""
     from .._compiler.plan import recorded_image_digest
@@ -419,9 +437,7 @@ def _image_present(image_cache: Path, file: str, images_on_host: bool) -> bool:
     return images_on_host and recorded_image_digest(image_cache, file) is not None
 
 
-def _artifacts_present(
-    manifest: BuildManifest, image_cache: Path, images_on_host: bool = False
-) -> bool:
+def _artifacts_present(manifest: BuildManifest, image_cache: Path) -> bool:
     """Whether every image the manifest references exists in the cache (presence only; the gate's sidecar discipline and boot's verify-images own the digests)."""
     from .._compiler.plan import image_file_name
 
@@ -429,7 +445,7 @@ def _artifacts_present(
     for guest in manifest.guests:
         files.add(guest.realized_file)
         files.add(image_file_name(guest.golden_reference))
-    return all(_image_present(image_cache, file, images_on_host) for file in files)
+    return all((image_cache / file).is_file() for file in files)
 
 
 def push_image_artifact(

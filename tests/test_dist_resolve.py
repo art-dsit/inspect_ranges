@@ -802,41 +802,30 @@ def test_warm_path_heals_pruned_artifacts(
     assert load_manifest(builds, "distfix") is not None
 
 
-def test_images_on_host_accepts_sidecars_without_images(
+def test_images_on_host_plans_a_built_range_from_its_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A driver on a separated backend needs the build manifest and the sidecars, not the image bytes: the warm path and the build gate pass on recorded digests, and the co-resident path still asks for the bytes."""
+    """A driver whose backend declares `images_on_host` needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, the plan carries the manifest's digests, and the co-resident path still asks for the images."""
     from inspect_ranges._build.manifest import apply_build_manifest
+    from inspect_ranges._compiler import PlanOptions, resolve_plan
     from inspect_ranges._dist.errors import DistError
-    from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_build_available
-    from inspect_ranges.types import IssueError
+    from inspect_ranges._dist.resolve import (
+        NEVER_PULL_ENV,
+        ensure_build_available,
+        host_image_digests,
+    )
+    from inspect_ranges.types import IssueError, RangeSpec
 
     fixture = Fixture(tmp_path)
-    spec = _spec_for_fixture(fixture, tmp_path)
-    location = parse_location(str(tmp_path / "mirror"))
-    push_range(
-        fixture.manifest,
-        location,
-        image_cache=fixture.image_cache,
-        build_cache=fixture.build_cache,
-        range_dir=fixture.range_dir,
-    )
-    images, builds, recipes = fresh_dirs(tmp_path)
-    monkeypatch.setenv(REGISTRY_ENV, str(tmp_path / "mirror"))
-    ensure_build_available(
-        spec,  # type: ignore[arg-type]
-        image_cache=images,
-        build_cache=builds,
-        recipe_cache=recipes,
-    )
-    for file in images.iterdir():
-        if file.suffix != ".json":
-            file.unlink()
+    spec = cast(RangeSpec, _spec_for_fixture(fixture, tmp_path))
+    images = tmp_path / "driver-images"
+    images.mkdir()
+    builds, recipes = fixture.build_cache, tmp_path / "recipes"
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
 
     assert (
         ensure_build_available(
-            spec,  # type: ignore[arg-type]
+            spec,
             image_cache=images,
             build_cache=builds,
             recipe_cache=recipes,
@@ -844,30 +833,62 @@ def test_images_on_host_accepts_sidecars_without_images(
         )
         is None
     )
-    swapped, _, manifest = apply_build_manifest(
-        spec,  # type: ignore[arg-type]
-        image_cache=images,
-        build_cache=builds,
-        images_on_host=True,
+    swapped, sections, manifest = apply_build_manifest(
+        spec, image_cache=images, build_cache=builds, images_on_host=True
     )
     assert manifest is not None
-    assert fixture.realized_file in {host.image for host in swapped.hosts}
+    digests = host_image_digests(swapped, manifest, images)
+    plan = resolve_plan(
+        swapped,
+        PlanOptions(
+            image_cache=images,
+            host_image_digests=digests,
+            realized_sections=sections,
+        ),
+    )
+    planned = {guest.image.file: guest.image.digest for guest in plan.guests}
+    record = manifest.guests[0]
+    assert planned[record.realized_file] == f"sha256:{record.realized_sha256}"
+    assert planned["focal-guest.qcow2"] == record.golden_digest
 
     with pytest.raises(DistError) as pull_refusal:
         ensure_build_available(
-            spec,  # type: ignore[arg-type]
-            image_cache=images,
-            build_cache=builds,
-            recipe_cache=recipes,
+            spec, image_cache=images, build_cache=builds, recipe_cache=recipes
         )
     assert pull_refusal.value.code == "never-pull"
     with pytest.raises(IssueError) as gate_refusal:
-        apply_build_manifest(
-            spec,  # type: ignore[arg-type]
-            image_cache=images,
-            build_cache=builds,
-        )
+        apply_build_manifest(spec, image_cache=images, build_cache=builds)
     assert gate_refusal.value.issues[0].code == "range-not-built"
+
+
+def test_images_on_host_accepts_a_sidecar_for_a_catalog_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside a build the provenance sidecar stands in for the image, only under `images_on_host`: an image with neither still pulls."""
+    from inspect_ranges._dist.errors import DistError
+    from inspect_ranges._dist.resolve import (
+        NEVER_PULL_ENV,
+        catalog_image_references,
+        ensure_images_available,
+        host_image_digests,
+    )
+
+    spec = load_range(spec_file(tmp_path))
+    images = tmp_path / "driver-images"
+    images.mkdir()
+    monkeypatch.setenv(NEVER_PULL_ENV, "1")
+    for name in catalog_image_references(spec):
+        with pytest.raises(DistError, match="never-pull"):
+            ensure_images_available(spec, image_cache=images, images_on_host=True)
+        (images / f"{name}.json").write_text(json.dumps({"golden_sha256": "ab" * 32}))
+
+    assert ensure_images_available(spec, image_cache=images, images_on_host=True) == []
+    assert host_image_digests(spec, None, images) == {
+        f"{name}.qcow2": f"sha256:{'ab' * 32}"
+        for name in catalog_image_references(spec)
+    }
+    with pytest.raises(DistError, match="never-pull"):
+        ensure_images_available(spec, image_cache=images)
 
 
 def test_catalog_image_references_applies_defaults() -> None:

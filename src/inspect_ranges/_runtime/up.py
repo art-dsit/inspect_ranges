@@ -43,6 +43,7 @@ from .._channel.channel import MessageChannel, request_id
 from .._channel.protocol import Budget, ExecRequest
 from .._channel.vsock import HybridEndpoint, VsockTransport
 from .._compiler.plan import GUEST_UID_BASE, guest_uid
+from .._compiler.render import qcow2_virtual_gb
 from .images import installed_golden
 from .ownership import (
     PROJECT_PREFIX,
@@ -921,6 +922,17 @@ def up(
                     "re-render the bundle",
                     guest=guest.name,
                 )
+        # render clamps the overlay to the image's size only when the driver's
+        # cache holds the image
+        virtual_gb = qcow2_virtual_gb(image)
+        if virtual_gb is not None and guest.overlay_gb < virtual_gb:
+            raise UpError(
+                "verify-images",
+                f"image {guest.image_file} has a {virtual_gb} GiB disk but the bundle's overlay is {guest.overlay_gb} GiB, "
+                "which would truncate the guest's disk: the bundle was rendered without the image in the driver's cache; "
+                f"declare `resources.disk_gb: {virtual_gb}` or more for the guest",
+                guest=guest.name,
+            )
         for disk in guest.extra_disks:
             if disk.image_file is None:
                 continue

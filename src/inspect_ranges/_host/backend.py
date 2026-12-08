@@ -57,13 +57,25 @@ class HostBackendContext:
 class HostBackend:
     """One resolved backend bundle: the provider plus the hooks a `HostProvider` alone cannot carry.
 
-    `channel_for_lease` is `None` for a co-resident backend (the runtime keeps its local `up`/`down`/channel seams); a separated backend supplies it and the runtime derives the swapped seams from it (`seams.py`). `reclaim` overrides the reaper's teardown-by-origin connector; left `None`, a separated backend gets the channel-teardown default and a co-resident one the reaper's direct `down`. `doctor_probe` lets `inspect-ranges doctor` check reachability.
+    `channel_for_lease` is `None` for a co-resident backend (the runtime keeps its local `up`/`down`/channel seams); a separated backend supplies it and the runtime derives the swapped seams from it (`seams.py`). `reclaim` overrides the reaper's teardown-by-origin connector; left `None`, a separated backend gets the channel-teardown default and a co-resident one the reaper's direct `down`. `doctor_probe` lets `inspect-ranges doctor` check reachability. `images_on_host` declares that the range host's image cache is not the driver's.
+
+    Raises:
+        ValueError: `images_on_host` is set on a co-resident backend.
     """
 
     provider: HostProvider
     channel_for_lease: ChannelForLease | None = None
     reclaim: ReclaimFn | None = None
     doctor_probe: DoctorProbe | None = None
+    images_on_host: bool = False
+    """The range host holds the images in a cache the driver does not share. The driver then plans an image its own cache lacks from the digest the build manifest records, or its provenance sidecar for an image outside a build, and never pulls it. The host's `up` hashes its copy against that digest."""
+
+    def __post_init__(self) -> None:
+        if self.images_on_host and self.channel_for_lease is None:
+            raise ValueError(
+                "images_on_host needs a separated backend (channel_for_lease): "
+                "a co-resident backend boots from the driver's own image cache"
+            )
 
     @property
     def separated(self) -> bool:

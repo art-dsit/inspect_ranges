@@ -1,6 +1,6 @@
 ## Unreleased
 
-- A driver on a separated backend (`uds:` or a registered one) can run without the image bytes in its own cache. Where an image is absent, the warm-path check, the build gate and planning accept the digest its provenance sidecar records, so a driver on another machine than its range host can run from the build manifest and sidecars alone. The host's `up` still hashes its copy against the bundle's digest on every boot. The co-resident backend does not change.
+- A registered backend can declare `HostBackend(images_on_host=True)`: its range host holds the images in a cache the driver does not share, so the driver needs none. The driver plans a built range from the digests its build manifest records, and an image outside a build from its provenance sidecar. The host's `up` hashes its own copy against each digest as on every boot, and now refuses at `verify-images` an overlay smaller than the image's disk, naming the `resources.disk_gb` to declare. The `local` and `uds:` backends do not change.
 
 ## 0.2.30 (28 November 2026)
 

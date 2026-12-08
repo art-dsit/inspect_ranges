@@ -77,23 +77,24 @@ def test_egress_uplink_derived_from_modes(cache: Path) -> None:
     ).requirements.egress_uplink
 
 
-def test_images_on_host_plans_from_the_recorded_digest(tmp_path: Path) -> None:
-    """A driver whose host holds the image bytes plans from the sidecar's digest; bytes in the cache still win, and a co-resident plan still reports the miss."""
+def test_host_image_digests_plan_an_image_the_cache_lacks(tmp_path: Path) -> None:
+    """An image the driver's cache lacks plans from its recorded digest; bytes in the cache still win, and a plan without the record still reports the miss."""
     images = tmp_path / "images"
     images.mkdir()
-    recorded = "ab" * 32
-    (images / "remote-image.realized.json").write_text(json.dumps({"sha256": recorded}))
+    recorded = f"sha256:{'ab' * 32}"
+    held = PlanOptions(
+        image_cache=images, host_image_digests={"remote-image.qcow2": recorded}
+    )
     spec = two_segment_spec()
     spec.hosts[0].image = "remote-image"
 
-    plan = resolve_plan(spec, PlanOptions(image_cache=images, images_on_host=True))
-    assert plan.guests[0].image.digest == f"sha256:{recorded}"
+    assert resolve_plan(spec, held).guests[0].image.digest == recorded
     assert resolve_plan(spec, options(images)).guests[0].image.digest is None
 
     (images / "remote-image.qcow2").write_bytes(b"bytes")
-    plan = resolve_plan(spec, PlanOptions(image_cache=images, images_on_host=True))
     assert (
-        plan.guests[0].image.digest == f"sha256:{hashlib.sha256(b'bytes').hexdigest()}"
+        resolve_plan(spec, held).guests[0].image.digest
+        == f"sha256:{hashlib.sha256(b'bytes').hexdigest()}"
     )
 
 

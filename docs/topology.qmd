@@ -60,8 +60,6 @@ Realize is gated: the requested bundle digest must match the lease's rendered bu
 
 `realize` carries a list of fetch grants for image delivery. Today the only supported delivery is **pre-seeded**: the host's image cache already holds the verified golden chain, and the grants list must be empty. Pre-seeding is any of the [Images](images.qmd#deployment-shapes) recipes run on the host, plus `inspect-ranges pull` for published range builds. A non-empty grants list refuses with `ENOTSUP`, so a deployment that expects granted-URL delivery fails at realize, not mid-boot. Granted-URL and registry delivery are the growth path.
 
-On a separated backend the driver does not need the image bytes. Its image cache can hold only the provenance sidecars (`<image>.json` and `<image>.realized.json`) and its build cache the build manifest: planning then takes each image's digest from its sidecar, and the host's `up` hashes its own copy against that digest as on every boot. An image the driver's cache does hold is hashed as before, and the co-resident backend still requires the bytes.
-
 ## Isolation Claim
 
 Every lease records an isolation claim, and the provider logs it once per sample acquisition. Both built-in backends claim `isolation="shared"`: one host's kernel, device emulation, and caches are reused across samples, so a guest-to-host escape in one sample could reach another sample's resources. The claim labels the eval log honestly; it enforces nothing. `isolation="instance"` (a fresh host per sample) may be claimed only by a [registered backend](#registering-a-backend) that genuinely provides one.
@@ -110,6 +108,8 @@ def fleet(ctx: HostBackendContext) -> HostBackend:
 ```
 
 `provider` is the `HostProvider`. `channel_for_lease` marks the backend separated: supply it and the runtime derives its boot, teardown, and per-guest channel seams from it, the way the `uds:` backend is built; leave it `None` for a co-resident backend. A separated backend implements one `Transport` (per-endpoint `connect`) and wraps it in `MessageChannel`, inheriting the whole wire discipline: request ids with idempotent resend, retries, layered budgets, and strict validation of every reply as untrusted input. The optional `reclaim` overrides the reaper's teardown connector, and `doctor_probe` gives `inspect-ranges doctor` a reachability check.
+
+Set `images_on_host=True` when the range host's image cache is not the driver's. The driver then needs no images of its own. It plans a built range from the digests in the build manifest. For an image outside a build it uses the image's provenance sidecar, and pulls the image when the sidecar is missing too. The host's `up` hashes its own copy against each planned digest. It also refuses an overlay smaller than the image's disk, so a guest whose image is larger than the default disk declares `resources.disk_gb`.
 
 Two requirements make crash recovery work:
 

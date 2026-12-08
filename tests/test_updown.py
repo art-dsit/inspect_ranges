@@ -51,6 +51,7 @@ from inspect_ranges.types import (
     Os,
     RangeMeta,
     RangeSpec,
+    Resources,
 )
 
 
@@ -314,6 +315,40 @@ def test_up_records_boot_plan_in_project_state(
     result = up(bundle, options(cache, tmp_path), runner=FakeDocker())
     recorded = tmp_path / "state" / result.project / "boot.json"
     assert recorded.read_bytes() == (bundle / "boot.json").read_bytes()
+
+
+def test_up_refuses_an_overlay_smaller_than_the_image(
+    cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bundle rendered without the image in the driver's cache carries the declared overlay size; the host refuses one that would truncate its copy's disk, and accepts it once the guest declares enough."""
+    import hashlib
+
+    qcow2 = b"QFI\xfb" + (3).to_bytes(4, "big") + b"\x00" * 16
+    qcow2 += (40 << 30).to_bytes(8, "big")
+    (cache / "tiny-golden.qcow2").write_bytes(qcow2)
+    recorded = {
+        file.name: f"sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"
+        for file in cache.iterdir()
+    }
+    driver_cache = tmp_path / "driver-cache"
+    driver_cache.mkdir()
+    rendered = PlanOptions(
+        image_cache=driver_cache, cid_base=3000, host_image_digests=recorded
+    )
+
+    render_bundle(tiny_spec(), tmp_path / "small", rendered)
+    with pytest.raises(
+        UpError,
+        match=r"\[verify-images\] guest 'web'.*40 GiB disk.*`resources.disk_gb: 40`",
+    ):
+        up(tmp_path / "small", options(cache, tmp_path), runner=FakeDocker())
+
+    spec = tiny_spec()
+    spec.hosts[0].resources = Resources(cpus=1, memory_mb=1024, disk_gb=40)
+    render_bundle(spec, tmp_path / "roomy", rendered)
+    ready_probes(monkeypatch)
+    result = up(tmp_path / "roomy", options(cache, tmp_path), runner=FakeDocker())
+    assert all(guest.ready for guest in result.guests)
 
 
 def test_run_command_timeout_surfaces_as_rc_124() -> None:

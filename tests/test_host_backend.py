@@ -59,6 +59,17 @@ def separated_backend_factory(ctx: HostBackendContext) -> HostBackend:
     )
 
 
+def images_on_host_backend_factory(ctx: HostBackendContext) -> HostBackend:
+    """A separated test backend whose range host holds the images; other test modules resolve it by dotted path."""
+    return HostBackend(
+        provider=_StubProvider(ctx),
+        channel_for_lease=lambda lease: MessageChannel(
+            _NeverTransport(), label=lease.project
+        ),
+        images_on_host=True,
+    )
+
+
 def probing_backend_factory(ctx: HostBackendContext) -> HostBackend:
     """A bundle with a doctor probe whose health the config drives (`healthy` or a failure detail)."""
     detail = None if ctx.config == "healthy" else f"unreachable: {ctx.config}"
@@ -120,6 +131,7 @@ def test_local_resolves_to_the_co_resident_bundle(tmp_path: Path) -> None:
     assert isinstance(bundle.provider, LocalHostProvider)
     assert not bundle.separated
     assert bundle.reclaimer() is None, "the reaper's direct down applies"
+    assert not bundle.images_on_host
 
 
 def test_uds_resolves_to_the_separated_bundle(tmp_path: Path) -> None:
@@ -129,6 +141,13 @@ def test_uds_resolves_to_the_separated_bundle(tmp_path: Path) -> None:
     assert bundle.reclaim is not None, (
         "the uds bundle carries its applier-with-direct-down-fallback connector"
     )
+    assert not bundle.images_on_host, "a uds host shares the driver's image cache"
+
+
+def test_images_on_host_needs_a_separated_backend(tmp_path: Path) -> None:
+    context = HostBackendContext(origin="x.y", config=None, state_dir=tmp_path)
+    with pytest.raises(ValueError, match="images_on_host needs a separated backend"):
+        HostBackend(provider=_StubProvider(context), images_on_host=True)
 
 
 def test_custom_value_resolves_through_its_factory(tmp_path: Path) -> None:

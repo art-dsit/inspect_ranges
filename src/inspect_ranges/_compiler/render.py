@@ -605,13 +605,13 @@ def _overlay_gb(guest: PlannedGuest, image_cache: Path | None) -> int:
     """The guest overlay's virtual size: the declared `disk_gb`, clamped up to the backing image's own virtual size (a smaller overlay truncates the disk under the guest)."""
     if image_cache is None:
         return guest.disk_gb
-    backing = _qcow2_virtual_gb(image_cache / guest.image.file)
+    backing = qcow2_virtual_gb(image_cache / guest.image.file)
     if backing is None:
         return guest.disk_gb
     return max(guest.disk_gb, backing)
 
 
-def _qcow2_virtual_gb(path: Path) -> int | None:
+def qcow2_virtual_gb(path: Path) -> int | None:
     """The qcow2 header's virtual size, in whole GiB rounded up; `None` for raw or unreadable images. An overlay created SMALLER than its backing truncates the guest's disk (Windows refuses to boot with 0xc0000001; measured, windows-ad-v1 slice 1), so boot overlays clamp to this."""
     try:
         with path.open("rb") as handle:

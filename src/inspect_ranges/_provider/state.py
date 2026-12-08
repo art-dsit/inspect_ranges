@@ -41,6 +41,7 @@ from .naming import CidAllocator
 from .retry import RetryConfig, RetryStats
 
 if TYPE_CHECKING:
+    from .._build.manifest import BuildManifest
     from .._challenges.plants import PlantStore
     from .._channel.channel import Transport
     from .._host.backend import HostBackend
@@ -238,6 +239,21 @@ class ProviderRuntime:
         return self._resolved_backend().separated
 
     @property
+    def images_on_host(self) -> bool:
+        """Whether the selected backend declares that its range host holds the images in a cache the driver does not share (`HostBackend.images_on_host`)."""
+        return self._resolved_backend().images_on_host
+
+    def host_image_digests(
+        self, spec: "RangeSpec", manifest: "BuildManifest | None"
+    ) -> dict[str, str]:
+        """The recorded digests planning uses for images this driver's cache lacks; empty unless the backend declares `images_on_host`."""
+        if not self.images_on_host:
+            return {}
+        from .._dist.resolve import host_image_digests
+
+        return host_image_digests(spec, manifest, self.image_cache)
+
+    @property
     def admission(self) -> WeightedAdmission:
         """The weighted gate, constructed lazily inside the event loop that uses it."""
         if self._admission is None:
@@ -285,19 +301,21 @@ class ProviderRuntime:
         ensure_pulled(
             spec,
             image_cache=self.image_cache,
-            images_on_host=self.backend_separated,
+            images_on_host=self.images_on_host,
         )
         spec, realized_sections, consumed = apply_build_manifest(
             spec,
             image_cache=self.image_cache,
             build_cache=default_build_cache(),
-            images_on_host=self.backend_separated,
+            images_on_host=self.images_on_host,
         )
         backings = realized_backings(consumed) if consumed else {}
         plan = resolve_plan(
             spec,
             self.plan_options(
-                realized_sections=realized_sections, realized_backings=backings
+                realized_sections=realized_sections,
+                realized_backings=backings,
+                host_image_digests=self.host_image_digests(spec, consumed),
             ),
         )
         self._resolved[config] = (spec, plan, realized_sections, backings)
@@ -311,11 +329,12 @@ class ProviderRuntime:
         realized_sections: frozenset[str] = frozenset(),
         realized_backings: dict[str, tuple[str, str]] | None = None,
         draws: dict[str, int | str] | None = None,
+        host_image_digests: dict[str, str] | None = None,
     ) -> PlanOptions:
         if cid_base is None:
             return PlanOptions(
                 image_cache=self.image_cache,
-                images_on_host=self.backend_separated,
+                host_image_digests=host_image_digests or {},
                 evidence_capture=evidence_capture,
                 probe_segments=probe_segments,
                 realized_sections=realized_sections,
@@ -324,7 +343,7 @@ class ProviderRuntime:
             )
         return PlanOptions(
             image_cache=self.image_cache,
-            images_on_host=self.backend_separated,
+            host_image_digests=host_image_digests or {},
             cid_base=cid_base,
             evidence_capture=evidence_capture,
             probe_segments=probe_segments,

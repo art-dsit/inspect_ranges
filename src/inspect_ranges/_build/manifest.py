@@ -390,6 +390,17 @@ def realized_backings(manifest: "BuildManifest") -> dict[str, tuple[str, str]]:
     }
 
 
+def manifest_image_digests(manifest: "BuildManifest") -> dict[str, str]:
+    """The `sha256:` digest of every image the manifest records, by cache file name: each guest's realized image and its backing golden."""
+    from .._compiler.plan import image_file_name
+
+    digests: dict[str, str] = {}
+    for record in manifest.guests:
+        digests[record.realized_file] = f"sha256:{record.realized_sha256}"
+        digests[image_file_name(record.golden_reference)] = record.golden_digest
+    return digests
+
+
 def recorded_realized_files(build_cache: Path) -> set[str]:
     """Every realized file name any recorded manifest references (both nesting depths): the liveness set for `images prune` and the superseded annotation in `images list`."""
     files: set[str] = set()
@@ -685,14 +696,14 @@ def _realized_sidecar_digest(image_cache: Path, realized_file: str) -> str | Non
 
 
 def _golden_digest_sidecar_first(
-    reference: str, image_cache: Path | None, images_on_host: bool = False
+    reference: str, image_cache: Path | None
 ) -> str | None:
-    """A golden's digest by its provenance sidecar when present (boot re-verifies bytes), else the full-hash resolution. `images_on_host` accepts the sidecar without the golden beside it."""
+    """A golden's digest by its provenance sidecar when present (boot re-verifies bytes), else the full-hash resolution."""
     from .._compiler.plan import image_file_name, resolve_image_reference
 
     if image_cache is not None:
         file = image_file_name(reference)
-        if images_on_host or (image_cache / file).is_file():
+        if (image_cache / file).is_file():
             sidecar = image_cache / (file.removesuffix(".qcow2") + ".json")
             try:
                 recorded = json.loads(sidecar.read_text()).get("golden_sha256")
@@ -753,9 +764,13 @@ def swap_realized_spec(
         # (round-1 review)
         if record.golden_reference not in golden_digests:
             golden_digests[record.golden_reference] = _golden_digest_sidecar_first(
-                record.golden_reference, image_cache, images_on_host
+                record.golden_reference, image_cache
             )
         golden_digest = golden_digests[record.golden_reference]
+        if golden_digest is None and images_on_host:
+            # the host holds the golden: its verify-images hashes the backing
+            # against the manifest's digest, which boot.json carries
+            golden_digest = record.golden_digest
         if golden_digest is None:
             raise refuse(
                 f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in the image cache",
@@ -767,15 +782,10 @@ def swap_realized_spec(
                 "the realized overlay would boot over a composition that was never verified; rebuild, or finish/revert the golden's move (an interrupted images refresh re-runs; a deliberate one wants a rebuild against the new golden)",
             )
         realized = image_cache / record.realized_file
-        sidecar_digest = _realized_sidecar_digest(image_cache, record.realized_file)
         if images_on_host and not realized.is_file():
-            # a driver without the bytes: the sidecar is all there is to check,
-            # and the host's verify-images hashes its copy against this digest
-            if sidecar_digest != record.realized_sha256:
-                raise refuse(
-                    f"neither the realized image {record.realized_file!r} for guest {host.name!r} nor a sidecar matching the manifest's digest is in the image cache",
-                    "rebuild, or pull the build artifacts into the cache",
-                )
+            # the host holds the realized image: planning takes the manifest's
+            # digest (`manifest_image_digests`) and verify-images hashes the
+            # host's copy against it
             host.image = record.realized_file
             continue
         if not realized.is_file():
@@ -789,6 +799,7 @@ def swap_realized_spec(
         # integrity is still verified on every boot by up's verify-images,
         # which hashes the actual files against these same digests, so a
         # corrupt cache refuses at boot with a named cause either way
+        sidecar_digest = _realized_sidecar_digest(image_cache, record.realized_file)
         if sidecar_digest != record.realized_sha256:
             hasher = _hashlib.sha256()
             with open(realized, "rb") as handle:

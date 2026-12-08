@@ -1022,6 +1022,14 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
         assert runtime.up_fn is not original_up, (
             "a separated bundle derives up/down/channel seams from its channel hook"
         )
+        assert not runtime.images_on_host
+        assert runtime.plan_options(host_image_digests={"a.qcow2": "sha256:0"}) == (
+            runtime.plan_options().model_copy(
+                update={"host_image_digests": {"a.qcow2": "sha256:0"}}
+            )
+        )
+        runtime.host_backend = "tests.test_host_backend.images_on_host_backend_factory"
+        assert runtime.images_on_host
 
 
 def test_unresolvable_backend_refuses_at_runtime_construction(
