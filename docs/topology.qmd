@@ -128,9 +128,9 @@ HostBackend(
 
 The driver calls the loader once, before planning. The reaper and `doctor` do not call it, so they work where the list is not available.
 
-The list gives each image's digest and disk size. The driver plans from it. For a built range the driver still needs the build manifest, and it refuses to plan when the list does not hold the build's images at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so a list that has fallen behind the cache refuses at boot.
+The list gives each image's digest and disk size. The driver plans from it. For a built range the driver still needs the build manifest, and it refuses to plan when the list does not hold the images the manifest records at the manifest's digests. The host's `up` hashes its own copy against each planned digest, so a list that has fallen behind the cache refuses at boot.
 
-Print the list when you seed the host, before any agent has run on it, and keep it with the driver. For an image outside a build, such as the attack box, the list is the driver's only source for the digest.
+Print the list when you seed the host, before any agent has run on it, and keep it with the driver. For an image the build manifest does not record, such as the default attack box, the list is the driver's only source for the digest.
 
 Two requirements make crash recovery work:
 

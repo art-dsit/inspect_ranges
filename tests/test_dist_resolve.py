@@ -805,8 +805,13 @@ def test_warm_path_heals_pruned_artifacts(
 def test_host_image_list_plans_a_built_range_from_its_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With a range host image list a driver needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, and the gate refuses a list that does not hold the build's images at the manifest's digests."""
-    from inspect_ranges._build.manifest import apply_build_manifest, load_manifest
+    """With a range host image list a driver needs only the build manifest for a built range: the warm path and the build gate pass on an empty image cache, and the gate refuses a list that does not hold the build's images, or a base image the manifest records, at the manifest's digests."""
+    from inspect_ranges._build.manifest import BaseImageRecord as Base
+    from inspect_ranges._build.manifest import (
+        apply_build_manifest,
+        load_manifest,
+        save_manifest,
+    )
     from inspect_ranges._compiler import PlanOptions, resolve_plan
     from inspect_ranges._dist.errors import DistError
     from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_build_available
@@ -818,6 +823,23 @@ def test_host_image_list_plans_a_built_range_from_its_manifest(
     images.mkdir()
     builds, recipes = fixture.build_cache, tmp_path / "recipes"
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
+    # a base image outside the build, and one that was missing at build time
+    router = Base(
+        guest="edge",
+        kind="router",
+        reference="edge-os",
+        file="edge-os.qcow2",
+        digest=f"sha256:{'cd' * 32}",
+    )
+    unresolved = Base(
+        guest="spare", kind="host", reference="spare", file="spare.qcow2", digest=""
+    )
+    save_manifest(
+        fixture.manifest.model_copy(
+            update={"base_images": (*fixture.manifest.base_images, router, unresolved)}
+        ),
+        builds,
+    )
     manifest = load_manifest(builds, spec.meta.name)
     assert manifest is not None
     record = manifest.guests[0]
@@ -825,6 +847,7 @@ def test_host_image_list_plans_a_built_range_from_its_manifest(
     listed = {
         record.realized_file: realized,
         "focal-guest.qcow2": HostImage(digest=record.golden_digest),
+        router.file: HostImage(digest=router.digest),
     }
 
     assert (
@@ -858,6 +881,12 @@ def test_host_image_list_plans_a_built_range_from_its_manifest(
             relist,
         ),
         (listed | {"focal-guest.qcow2": stale}, "changed since the build", "rebuild"),
+        (listed | {router.file: stale}, "does not list the base image", relist),
+        (
+            {file: image for file, image in listed.items() if file != router.file},
+            "does not list the base image",
+            relist,
+        ),
     ]:
         with pytest.raises(IssueError, match=reason) as refusal:
             apply_build_manifest(

@@ -814,5 +814,13 @@ def swap_realized_spec(
                     "the cache copy changed since the build; rebuild",
                 )
         host.image = record.realized_file
+    if host_images is not None:
+        for base in manifest.base_images:
+            # the digest is empty for an image that was missing at build time
+            if base.digest and _host_digest(host_images, base.reference) != base.digest:
+                raise refuse(
+                    f"the range host's image list does not list the base image {base.file!r} for guest {base.guest!r} at the manifest's digest",
+                    "put the build's images in the range host's cache and print its image list again (`inspect-ranges images list --json`)",
+                )
     assert isinstance(swapped, _RangeSpec)
     return swapped, frozenset(manifest.realized_sections)
