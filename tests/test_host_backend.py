@@ -18,6 +18,7 @@ from inspect_ranges._host import (
     RemoteHostProvider,
     SampleSpec,
     parse_host_backend,
+    read_host_images,
     resolve_host_backend,
 )
 
@@ -73,6 +74,17 @@ def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
             _NeverTransport(), label=lease.project
         ),
         host_images=lambda: HOST_IMAGES_LOADS.append(ctx.origin) or HOST_IMAGES,
+    )
+
+
+def host_images_file_backend_factory(ctx: HostBackendContext) -> HostBackend:
+    """A separated test backend that reads its range host's image list from the file its config names."""
+    return HostBackend(
+        provider=_StubProvider(ctx),
+        channel_for_lease=lambda lease: MessageChannel(
+            _NeverTransport(), label=lease.project
+        ),
+        host_images=lambda: read_host_images(Path(ctx.config or "")),
     )
 
 

@@ -1032,6 +1032,34 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
         assert HOST_IMAGES_LOADS.count(origin) == 1, "loaded once per backend"
 
 
+@pytest.mark.parametrize(
+    ("listing", "reason"),
+    [
+        (None, "No such file"),
+        ('{"a.qcow2": {"digest": "md5:abc"}}', "String should match pattern"),
+    ],
+    ids=["missing", "malformed"],
+)
+def test_unloadable_host_image_list_is_a_prerequisite_refusal(
+    tmp_path: Path, listing: str | None, reason: str
+) -> None:
+    """A range host image list that is missing or does not validate refuses planning with a prerequisite error that names the backend and how to print the list."""
+    from inspect_ai._util.error import PrerequisiteError
+
+    path = tmp_path / "host-images.json"
+    if listing is not None:
+        path.write_text(listing)
+    with sandbox_lifecycle_scope():
+        runtime, _seams = rigged_runtime(tmp_path)
+        runtime.host_backend = (
+            f"tests.test_host_backend.host_images_file_backend_factory:{path}"
+        )
+        with pytest.raises(PrerequisiteError, match=reason) as refusal:
+            runtime.plan_options()
+        assert "host_images_file_backend_factory" in str(refusal.value)
+        assert "images list --json" in str(refusal.value)
+
+
 def test_unresolvable_backend_refuses_at_runtime_construction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -94,7 +94,9 @@ def test_host_images_replace_the_cache_for_digests(tmp_path: Path) -> None:
 
     assert digest({"remote-image.qcow2": HostImage(digest=listed)}) == listed
     assert digest({}) is None
-    with pytest.raises(IssueError, match="not in the image cache") as refusal:
+    with pytest.raises(
+        IssueError, match="not in the range host's image list"
+    ) as refusal:
         render_bundle(spec, tmp_path / "bundle", PlanOptions(host_images={}))
     assert refusal.value.issues[0].code == "image-not-in-cache"
     assert "images list --json" in (refusal.value.issues[0].hint or "")

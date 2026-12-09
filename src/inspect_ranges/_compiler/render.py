@@ -721,6 +721,11 @@ def _require_cached_images(
         if host_listed
         else "pull or build the image into the cache (pass --image-cache / PlanOptions.image_cache)"
     )
+    missing = (
+        "is not in the range host's image list"
+        if host_listed
+        else "is not in the image cache, so the bundle cannot be self-sufficient"
+    )
     paths: dict[str, tuple[Any, ...]] = {
         host.name: ("hosts", index, "image") for index, host in enumerate(spec.hosts)
     }
@@ -739,7 +744,7 @@ def _require_cached_images(
         Issue(
             code="image-not-in-cache",
             path=paths[guest.name],
-            message=f"image {guest.image.reference!r} for guest {guest.name!r} is not in the image cache, so the bundle cannot be self-sufficient",
+            message=f"image {guest.image.reference!r} for guest {guest.name!r} {missing}",
             hint=hint,
         )
         for guest in guests
@@ -749,7 +754,7 @@ def _require_cached_images(
         Issue(
             code="image-not-in-cache",
             path=(*paths[guest.name][:-1], "hardware", "disks"),
-            message=f"extra-disk source {disk.image.reference!r} for guest {guest.name!r} is not in the image cache, so the bundle cannot be self-sufficient",
+            message=f"extra-disk source {disk.image.reference!r} for guest {guest.name!r} {missing}",
             hint=hint,
         )
         for guest in guests

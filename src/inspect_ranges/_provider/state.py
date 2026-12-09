@@ -246,12 +246,19 @@ class ProviderRuntime:
 
     @property
     def host_images(self) -> dict[str, HostImage] | None:
-        """The selected backend's range host image list (`HostBackend.host_images`, loaded once per backend); `None` when the host boots from the driver's image cache."""
+        """The selected backend's range host image list (`HostBackend.host_images`, loaded once per backend); `None` when the host boots from the driver's image cache. A list that is missing or does not validate refuses as a prerequisite error, like a failed pull."""
         backend = self._resolved_backend()
         if backend.host_images is None:
             return None
         if self._host_images is None or self._host_images[0] is not backend:
-            self._host_images = (backend, backend.host_images())
+            try:
+                listed = backend.host_images()
+            except (OSError, ValueError) as error:
+                raise prerequisite_error(
+                    f"cannot load the range host's image list for backend {self.host_backend!r} "
+                    f"(print it on the range host with `inspect-ranges images list --json`): {error}"
+                ) from error
+            self._host_images = (backend, listed)
         return self._host_images[1]
 
     @property

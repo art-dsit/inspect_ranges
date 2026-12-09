@@ -770,7 +770,9 @@ def swap_realized_spec(
         if golden_digest is None:
             raise refuse(
                 f"the golden image {record.golden_reference!r} backing guest {host.name!r} is not in {'the image cache' if host_images is None else 'the range host image list'}",
-                "re-derive the golden, or pull the build artifacts into the cache",
+                "re-derive the golden, or pull the build artifacts into the cache"
+                if host_images is None
+                else "put the build's images in the range host's cache and print its image list again (`inspect-ranges images list --json`)",
             )
         if golden_digest != record.golden_digest:
             raise refuse(

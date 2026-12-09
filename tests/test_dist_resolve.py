@@ -848,17 +848,23 @@ def test_host_image_list_plans_a_built_range_from_its_manifest(
     assert planned[record.realized_file] == realized.digest
 
     stale = HostImage(digest=f"sha256:{'0' * 64}")
-    for wrong, reason in [
-        ({"focal-guest.qcow2": listed["focal-guest.qcow2"]}, "does not list"),
-        (listed | {record.realized_file: stale}, "does not list"),
-        ({record.realized_file: realized}, "not in the range host image list"),
-        (listed | {"focal-guest.qcow2": stale}, "changed since the build"),
+    relist = "images list --json"
+    for wrong, reason, hint in [
+        ({"focal-guest.qcow2": listed["focal-guest.qcow2"]}, "does not list", relist),
+        (listed | {record.realized_file: stale}, "does not list", relist),
+        (
+            {record.realized_file: realized},
+            "not in the range host image list",
+            relist,
+        ),
+        (listed | {"focal-guest.qcow2": stale}, "changed since the build", "rebuild"),
     ]:
         with pytest.raises(IssueError, match=reason) as refusal:
             apply_build_manifest(
                 spec, image_cache=images, build_cache=builds, host_images=wrong
             )
         assert refusal.value.issues[0].code == "range-not-built"
+        assert hint in (refusal.value.issues[0].hint or "")
 
     cases: list[tuple[Path, dict[str, HostImage] | None]] = [
         (builds, None),  # no list: the images are missing
