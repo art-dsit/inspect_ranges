@@ -86,7 +86,7 @@ class HostBackend:
     reclaim: ReclaimFn | None = None
     doctor_probe: DoctorProbe | None = None
     host_images: HostImagesLoader | None = None
-    """Loads the list of images in the range host's cache, when that cache is not the driver's (`inspect-ranges images list --json` on the host prints it, and `read_host_images` loads it). The driver calls it once, before planning, then resolves every image from the list and does not read or pull images itself. The reaper and `doctor` do not call it. `None` means the host boots from the driver's image cache."""
+    """Loads the list of images in the range host's cache, when that cache is not the driver's (`inspect-ranges images list --json` on the host prints it, and `read_host_images` loads it). The driver calls it once, before planning, then resolves every image from the list. The reaper and `doctor` do not call it. `None` means the host boots from the driver's image cache."""
 
     def __post_init__(self) -> None:
         if self.host_images is not None and self.channel_for_lease is None:

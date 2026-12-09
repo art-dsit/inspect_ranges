@@ -1045,7 +1045,7 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
 def test_unloadable_host_image_list_is_a_prerequisite_refusal(
     tmp_path: Path, listing: str | None, reason: str
 ) -> None:
-    """A range host image list that is missing or does not validate refuses planning with a prerequisite error that names the backend and how to print the list."""
+    """A range host image list that is missing or does not validate refuses planning with a prerequisite error that gives the backend and the command that prints the list."""
     from inspect_ai._util.error import PrerequisiteError
 
     path = tmp_path / "host-images.json"

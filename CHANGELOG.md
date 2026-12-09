@@ -1,6 +1,6 @@
 ## Unreleased
 
-- A registered backend whose range host has its own image cache can give the driver a loader for a list of that cache's images as `HostBackend(host_images=...)`. `inspect-ranges images list --json` prints the list on the host and `read_host_images` loads it. The driver then plans from the list and does not read or pull images. For a built range it needs only the build manifest. `up` now refuses at `verify-images` an overlay smaller than its image's disk. The `local` and `uds:` backends do not otherwise change.
+- A registered backend whose range host has its own image cache can give the driver a loader for a list of that cache's images as `HostBackend(host_images=...)`. `inspect-ranges images list --json` prints the list on the host and `read_host_images` loads it. The driver then plans from the list. For a built range it needs only the build manifest. `up` now refuses at `verify-images` an overlay smaller than its image's disk. The `local` and `uds:` backends do not otherwise change.
 
 ## 0.2.30 (28 November 2026)
 

@@ -65,7 +65,7 @@ HOST_IMAGES = {"a.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)
 
 
 def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
-    """A separated test backend whose range host has its own image cache; other test modules resolve it by dotted path. Its config names a file the loader appends a line to on each call, so a test counts loads in its own `tmp_path`."""
+    """A separated test backend whose range host has its own image cache; other test modules resolve it by dotted path. Its config is the path of a file the loader appends a line to on each call, so a test counts loads in its own `tmp_path`."""
 
     def load() -> dict[str, HostImage]:
         with Path(ctx.config or "").open("a") as loads:
@@ -82,7 +82,7 @@ def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
 
 
 def host_images_file_backend_factory(ctx: HostBackendContext) -> HostBackend:
-    """A separated test backend that reads its range host's image list from the file its config names."""
+    """A separated test backend that reads its range host's image list from the path in its config."""
     return HostBackend(
         provider=_StubProvider(ctx),
         channel_for_lease=lambda lease: MessageChannel(
