@@ -381,10 +381,22 @@ def ensure_images_available(
     """The catalog tier of the provider's implicit fetch: every image this spec renders with that is absent from the cache pulls through the search path (the clean-machine `inspect eval` path: the attacker's default `attack`, goldens by bare name); returns what was pulled, `[]` on the warm path (zero network).
 
     Raises:
-        DistError: `never-pull` when an image is missing and the host is pinned offline, `image-not-published` when no configured location serves a missing name, plus transport refusals.
+        DistError: `never-pull` when an image is missing and the host is pinned offline, `image-not-published` when no configured location serves a missing name, `image-not-on-host` when a range host image list lacks one, plus transport refusals.
     """
     if host_images is not None:
         # a copy pulled into the driver's cache would not reach the range host
+        unlisted = [
+            name
+            for name in catalog_image_references(spec)
+            if image_cache_file(name) not in host_images
+        ]
+        if unlisted:
+            raise DistError(
+                "image-not-on-host",
+                f"image(s) {', '.join(repr(name) for name in unlisted)} are not in "
+                "the range host's image list; put them in the range host's cache "
+                "and print its image list again (`inspect-ranges images list --json`)",
+            )
         return []
     missing = [
         name

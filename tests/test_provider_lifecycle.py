@@ -59,7 +59,7 @@ from inspect_ranges.types import (
     Variable,
 )
 
-from tests.test_host_backend import HOST_IMAGES, HOST_IMAGES_LOADS
+from tests.test_host_backend import HOST_IMAGES
 
 
 def small_spec(name: str = "lifecycle") -> RangeSpec:
@@ -1025,11 +1025,13 @@ def test_custom_backend_value_installs_the_factory_bundle(tmp_path: Path) -> Non
             "a separated bundle derives up/down/channel seams from its channel hook"
         )
         assert runtime.plan_options().host_images is None
-        origin = "tests.test_host_backend.host_images_backend_factory:planned"
-        runtime.host_backend = origin
+        loads = tmp_path / "loads"
+        runtime.host_backend = (
+            f"tests.test_host_backend.host_images_backend_factory:{loads}"
+        )
         assert runtime.plan_options().host_images == HOST_IMAGES
         assert runtime.plan_options().host_images == HOST_IMAGES
-        assert HOST_IMAGES_LOADS.count(origin) == 1, "loaded once per backend"
+        assert loads.read_text() == "load\n", "loaded once per backend"
 
 
 @pytest.mark.parametrize(

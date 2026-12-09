@@ -885,16 +885,29 @@ def test_host_image_list_plans_a_built_range_from_its_manifest(
 def test_host_image_list_stops_the_catalog_pull(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A driver with a range host image list does not pull catalog images: a copy in its own cache would not reach the host."""
+    """A driver with a range host image list does not pull catalog images, since a copy in its own cache would not reach the host. It refuses one the list lacks."""
+    from inspect_ranges._compiler.plan import image_file_name
     from inspect_ranges._dist.errors import DistError
-    from inspect_ranges._dist.resolve import NEVER_PULL_ENV, ensure_images_available
+    from inspect_ranges._dist.resolve import (
+        NEVER_PULL_ENV,
+        catalog_image_references,
+        ensure_images_available,
+    )
 
     spec = load_range(spec_file(tmp_path))
     images = tmp_path / "driver-images"
     images.mkdir()
     monkeypatch.setenv(NEVER_PULL_ENV, "1")
 
-    assert ensure_images_available(spec, image_cache=images, host_images={}) == []
+    listed = {
+        image_file_name(name): HostImage(digest=f"sha256:{'ab' * 32}")
+        for name in catalog_image_references(spec)
+    }
+    assert listed, "the spec has images outside a build"
+    assert ensure_images_available(spec, image_cache=images, host_images=listed) == []
+    with pytest.raises(DistError, match="images list --json") as unlisted:
+        ensure_images_available(spec, image_cache=images, host_images={})
+    assert unlisted.value.code == "image-not-on-host"
     with pytest.raises(DistError, match="never-pull"):
         ensure_images_available(spec, image_cache=images)
 

@@ -62,18 +62,22 @@ def separated_backend_factory(ctx: HostBackendContext) -> HostBackend:
 
 
 HOST_IMAGES = {"a.qcow2": HostImage(digest=f"sha256:{'ab' * 32}", virtual_gb=40)}
-HOST_IMAGES_LOADS: list[str] = []
-"""One entry per call of the test backend's image list loader: the origin it was resolved for."""
 
 
 def host_images_backend_factory(ctx: HostBackendContext) -> HostBackend:
-    """A separated test backend whose range host has its own image cache; other test modules resolve it by dotted path."""
+    """A separated test backend whose range host has its own image cache; other test modules resolve it by dotted path. Its config names a file the loader appends a line to on each call, so a test counts loads in its own `tmp_path`."""
+
+    def load() -> dict[str, HostImage]:
+        with Path(ctx.config or "").open("a") as loads:
+            loads.write("load\n")
+        return HOST_IMAGES
+
     return HostBackend(
         provider=_StubProvider(ctx),
         channel_for_lease=lambda lease: MessageChannel(
             _NeverTransport(), label=lease.project
         ),
-        host_images=lambda: HOST_IMAGES_LOADS.append(ctx.origin) or HOST_IMAGES,
+        host_images=load,
     )
 
 
@@ -164,10 +168,11 @@ def test_uds_resolves_to_the_separated_bundle(tmp_path: Path) -> None:
 
 def test_resolving_a_backend_does_not_load_its_host_images(tmp_path: Path) -> None:
     """The reaper and `doctor` resolve a backend where its image list may not be available: resolution and the reclaimer leave the loader alone."""
-    origin = "tests.test_host_backend.host_images_backend_factory:unloaded"
+    loads = tmp_path / "loads"
+    origin = f"tests.test_host_backend.host_images_backend_factory:{loads}"
     bundle = resolve_host_backend(origin, tmp_path)
     assert bundle.reclaimer() is not None
-    assert origin not in HOST_IMAGES_LOADS
+    assert not loads.exists()
     assert bundle.host_images is not None
     assert bundle.host_images() == HOST_IMAGES
 
