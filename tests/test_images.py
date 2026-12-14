@@ -329,6 +329,36 @@ def test_protocol_skewed_artifact_refuses(
         )
 
 
+def test_list_host_images_carries_a_windows_goldens_recorded_password(
+    tmp_path: Path,
+) -> None:
+    """The list gives a Windows golden's recorded Administrator password on the golden and on a realized image built from it, and `None` for an image without one."""
+    import json
+
+    from inspect_ranges._runtime.images import list_host_images
+
+    cache = tmp_path / "images"
+    cache.mkdir()
+    (cache / "windows-2022.qcow2").write_bytes(b"golden")
+    (cache / "windows-2022.json").write_text(json.dumps({"admin_password": "Rec0rded"}))
+    (cache / "winrange-dc-abc123.qcow2").write_bytes(b"realized")
+    (cache / "winrange-dc-abc123.realized.json").write_text(
+        json.dumps({"golden_file": "windows-2022.qcow2"})
+    )
+    (cache / "ubuntu-noble.qcow2").write_bytes(b"linux")
+    (cache / "ubuntu-noble.json").write_text("{}")
+    (cache / "vendor.img").write_bytes(b"raw")
+
+    listed = list_host_images(cache)
+
+    assert {file: image.admin_password for file, image in listed.items()} == {
+        "windows-2022.qcow2": "Rec0rded",
+        "winrange-dc-abc123.qcow2": "Rec0rded",
+        "ubuntu-noble.qcow2": None,
+        "vendor.img": None,
+    }
+
+
 def test_list_json_prints_what_read_host_images_loads(tmp_path: Path) -> None:
     """`images list --json` gives each image file's digest and disk size, and a backend loads what it prints."""
     from click.testing import CliRunner

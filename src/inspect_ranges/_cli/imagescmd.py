@@ -220,7 +220,7 @@ def derive_windows(
     "--json",
     "as_json",
     is_flag=True,
-    help="Print each image file's digest and disk size as JSON. Hashes every image. A backend whose range host has its own image cache loads this with `read_host_images`.",
+    help="Print each image file's digest and disk size as JSON, with a Windows image's recorded Administrator password. Hashes every image. A backend whose range host has its own image cache loads this with `read_host_images`.",
 )
 def list_cmd(image_cache: Path | None, as_json: bool) -> None:
     """List the cache: managed goldens with provenance, then unmanaged files."""

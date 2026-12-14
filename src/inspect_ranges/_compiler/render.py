@@ -36,10 +36,9 @@ from .plan import (
     ResolvedPlan,
     guest_allocation,
     guest_uid,
-    image_sidecar_file_name,
     plan_json,
     qcow2_virtual_gb,
-    realized_sidecar_file_name,
+    recorded_admin_password,
     resolve_plan,
 )
 from .probe import (
@@ -1114,60 +1113,32 @@ def _windows_unattend(
 
 
 def _windows_admin_password(options: "PlanOptions | None", guest: PlannedGuest) -> str:
-    """The golden's recorded Administrator password (its provenance sidecar, local-only scenario content), else `DEFAULT_WINDOWS_ADMIN_PASSWORD`. A realized image (a captured Windows build, windows-ad-v1 slice 2) carries no password itself: its `.realized.json` sidecar names the backing golden, and the chase lands on that golden's record — the password lives in exactly one place. Every fallback logs: a seed carrying the wrong password RESETS the clone's Administrator at OOBE, so silence here would diverge a range from its golden invisibly."""
+    """The golden's recorded Administrator password (its provenance sidecar, local-only scenario content), else `DEFAULT_WINDOWS_ADMIN_PASSWORD`. A realized image (a captured Windows build, windows-ad-v1 slice 2) carries no password itself: its `.realized.json` sidecar names the backing golden, and the chase lands on that golden's record — the password lives in exactly one place. Every fallback logs: a seed carrying the wrong password RESETS the clone's Administrator at OOBE, so silence here would diverge a range from its golden invisibly. With a range host image list (`PlanOptions.host_images`) the password is the listed one, and the image cache is not read."""
+    if options is not None and options.host_images is not None:
+        listed = options.host_images.get(guest.image.file)
+        if listed is not None and listed.admin_password:
+            return listed.admin_password
+        logger.warning(
+            "windows guest %r: the range host image list records no Administrator password for %s; the seed carries the default",
+            guest.name,
+            guest.image.file,
+        )
+        return DEFAULT_WINDOWS_ADMIN_PASSWORD
     if options is None or options.image_cache is None:
         logger.warning(
             "windows guest %r renders without an image cache; the seed carries the default Administrator password",
             guest.name,
         )
         return DEFAULT_WINDOWS_ADMIN_PASSWORD
-    cache = options.image_cache
-    sidecar = cache / image_sidecar_file_name(guest.image.file)
-    realized = cache / realized_sidecar_file_name(guest.image.file)
     try:
-        if sidecar.is_file():
-            loaded: object = json.loads(sidecar.read_text())
-        elif realized.is_file():
-            realized_loaded: object = json.loads(realized.read_text())
-            golden_file = (
-                cast(dict[str, object], realized_loaded).get("golden_file")
-                if isinstance(realized_loaded, dict)
-                else None
-            )
-            if not isinstance(golden_file, str) or not golden_file:
-                logger.warning(
-                    "windows guest %r: realized sidecar %s names no backing golden; the seed carries the default Administrator password",
-                    guest.name,
-                    realized.name,
-                )
-                return DEFAULT_WINDOWS_ADMIN_PASSWORD
-            loaded = json.loads(
-                (cache / image_sidecar_file_name(golden_file)).read_text()
-            )
-        else:
-            logger.warning(
-                "windows guest %r: image %s has no provenance sidecar; the seed carries the default Administrator password",
-                guest.name,
-                guest.image.file,
-            )
-            return DEFAULT_WINDOWS_ADMIN_PASSWORD
-    except (OSError, ValueError):
+        return recorded_admin_password(options.image_cache, guest.image.file)
+    except LookupError as error:
         logger.warning(
-            "windows guest %r: the provenance records for %s are unreadable; the seed carries the default Administrator password",
+            "windows guest %r: %s; the seed carries the default Administrator password",
             guest.name,
-            guest.image.file,
+            error,
         )
         return DEFAULT_WINDOWS_ADMIN_PASSWORD
-    if isinstance(loaded, dict):
-        password = cast(dict[str, object], loaded).get("admin_password")
-        if isinstance(password, str) and password:
-            return password
-    logger.warning(
-        "windows guest %r: golden %s records no Administrator password; the seed carries the default",
-        guest.name,
-        guest.image.file,
-    )
-    return DEFAULT_WINDOWS_ADMIN_PASSWORD
 
 
 def _user_data(

@@ -1118,6 +1118,56 @@ attacker:
     assert value is not None and value.text == recorded  # round-trips exactly
 
 
+def test_windows_seed_takes_the_password_from_the_range_host_image_list(
+    tmp_path: Path,
+) -> None:
+    """With a range host image list the driver renders the listed Administrator password without an image cache, and the default for an image the list records no password for."""
+    from inspect_ranges._compiler.render import DEFAULT_WINDOWS_ADMIN_PASSWORD
+    from inspect_ranges.schema import load_range
+
+    spec_path = tmp_path / "winlist.yaml"
+    spec_path.write_text("""
+range:
+  name: winlist
+  schema_version: "0.3"
+  description: listed password renders
+networks:
+  - name: corp
+    cidr: 10.20.0.0/24
+    mode: isolated
+hosts:
+  - name: dc
+    os: { type: windows, version: server-2022 }
+    image: windows-2022
+    interfaces: [{ network: corp, ip: 10.20.0.10 }]
+attacker:
+  image: ubuntu-noble
+  interfaces: [{ network: corp }]
+  entry: external
+""")
+    digest = f"sha256:{'ab' * 32}"
+
+    def rendered(name: str, password: str | None) -> str | None:
+        host_images = {
+            "windows-2022.qcow2": HostImage(
+                digest=digest, virtual_gb=40, admin_password=password
+            ),
+            "ubuntu-noble.qcow2": HostImage(digest=digest, virtual_gb=10),
+        }
+        out = tmp_path / name
+        render_bundle(load_range(spec_path), out, PlanOptions(host_images=host_images))
+        seed = out / "guests" / "dc" / "seed" / "unattend.xml"
+        namespace = "{urn:schemas-microsoft-com:unattend}"
+        value = ElementTree.fromstring(seed.read_text()).find(
+            f".//{namespace}AdministratorPassword/{namespace}Value",
+        )
+        assert value is not None
+        return value.text
+
+    assert rendered("listed", "Fr0m-the-l1st") == "Fr0m-the-l1st"
+    assert rendered("unlisted", None) == DEFAULT_WINDOWS_ADMIN_PASSWORD
+
+
 def test_windows_multi_gatewayed_host_elects_one_default_route(
     cache: Path, tmp_path: Path
 ) -> None:

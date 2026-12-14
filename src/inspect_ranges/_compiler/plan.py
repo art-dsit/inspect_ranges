@@ -10,7 +10,7 @@ import json
 import re
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -59,7 +59,7 @@ class PlanOptions(BaseModel):
     """Local image cache for digest resolution; images not found resolve with `digest: None`, loudly visible in the plan."""
 
     host_images: "dict[str, HostImage] | None" = None
-    """The range host's image list (`HostBackend.host_images`), by cache file name. When set, images resolve from it and `image_cache` is not read: the host boots its own copies, and its `up` hashes them against these digests."""
+    """The range host's image list (`HostBackend.host_images`), by cache file name. When set, images and a Windows image's Administrator password resolve from it and `image_cache` is not read: the host boots its own copies, and its `up` hashes them against these digests."""
 
     cpu_model: str = "host-passthrough"
     """Guest CPU model; checkpointed fleets use a named model (see range-build.md)."""
@@ -100,6 +100,9 @@ class HostImage(BaseModel):
 
     virtual_gb: int | None = Field(default=None, ge=1)
     """The image's virtual disk size in whole GiB; `None` for an image that is not qcow2."""
+
+    admin_password: str | None = None
+    """The Administrator password recorded for a Windows image (its golden's, for a realized image); `None` when the cache records none. The driver renders it into the guest's answer file."""
 
 
 class ImageRef(BaseModel):
@@ -1037,6 +1040,51 @@ def image_sidecar_file_name(file: str) -> str:
 def realized_sidecar_file_name(file: str) -> str:
     """The provenance sidecar name for a captured realized image (`<file>.realized.json`, same full-name rule as `image_sidecar_file_name`). One rule shared by capture's landing and the render stages that chase realized provenance."""
     return file.removesuffix(".qcow2") + ".realized.json"
+
+
+def recorded_admin_password(cache: Path, file: str) -> str:
+    """The Administrator password a Windows golden's provenance sidecar records for a cache image. A realized image carries no password itself: its `.realized.json` sidecar names the backing golden, and the lookup follows it to that golden's record.
+
+    Args:
+        cache: The image cache directory.
+        file: The image's cache file name.
+
+    Returns:
+        The recorded password.
+
+    Raises:
+        LookupError: The cache records no password for the image; the message says why.
+    """
+    sidecar = cache / image_sidecar_file_name(file)
+    realized = cache / realized_sidecar_file_name(file)
+    try:
+        if sidecar.is_file():
+            loaded: object = json.loads(sidecar.read_text())
+        elif realized.is_file():
+            realized_loaded: object = json.loads(realized.read_text())
+            golden_file = (
+                cast(dict[str, object], realized_loaded).get("golden_file")
+                if isinstance(realized_loaded, dict)
+                else None
+            )
+            if not isinstance(golden_file, str) or not golden_file:
+                raise LookupError(
+                    f"realized sidecar {realized.name} names no backing golden"
+                )
+            loaded = json.loads(
+                (cache / image_sidecar_file_name(golden_file)).read_text()
+            )
+        else:
+            raise LookupError(f"image {file} has no provenance sidecar")
+    except (OSError, ValueError) as error:
+        raise LookupError(
+            f"the provenance records for {file} are unreadable"
+        ) from error
+    if isinstance(loaded, dict):
+        password = cast(dict[str, object], loaded).get("admin_password")
+        if isinstance(password, str) and password:
+            return password
+    raise LookupError(f"golden {file} records no Administrator password")
 
 
 GUEST_UID_BASE = 1_000_000

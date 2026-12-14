@@ -35,6 +35,7 @@ from .._compiler.plan import (
     image_file_name,
     image_sidecar_file_name,
     qcow2_virtual_gb,
+    recorded_admin_password,
 )
 
 logger = logging.getLogger(__name__)
@@ -609,7 +610,7 @@ _IMPORT_SOURCE_NAME = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
 
 def list_host_images(cache: Path) -> dict[str, HostImage]:
-    """Every image file in the cache with its digest and virtual disk size, by file name. Hashes each file. A backend whose range host has its own image cache hands this to the driver (`HostBackend.host_images`).
+    """Every image file in the cache with its digest, virtual disk size and recorded Administrator password, by file name. Hashes each file. A backend whose range host has its own image cache hands this to the driver (`HostBackend.host_images`).
 
     Args:
         cache: The image cache directory.
@@ -621,11 +622,20 @@ def list_host_images(cache: Path) -> dict[str, HostImage]:
         return {}
     return {
         path.name: HostImage(
-            digest=f"sha256:{sha256_file(path)}", virtual_gb=qcow2_virtual_gb(path)
+            digest=f"sha256:{sha256_file(path)}",
+            virtual_gb=qcow2_virtual_gb(path),
+            admin_password=_listed_admin_password(cache, path.name),
         )
         for path in sorted(cache.iterdir())
         if path.is_file() and path.suffix in (".qcow2", ".img", ".iso")
     }
+
+
+def _listed_admin_password(cache: Path, file: str) -> str | None:
+    try:
+        return recorded_admin_password(cache, file)
+    except LookupError:
+        return None
 
 
 def _read_kind(sidecar: Path) -> str | None:
