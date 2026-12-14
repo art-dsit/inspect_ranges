@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """range-host-v1 slice-4 battery main: the separated topology on one host, for real.
 
-A REAL `inspect-ranges applier` process serves the socket; this script is the real driver process. Stages: (A) realize-to-ready of the multi-guest range with the stage stream observed in seam vocabulary and the heartbeat polled across the whole lifecycle (pending/booting during realize, ready after, connect-refusal after teardown); (B) the portable conformance suite over the LIVE applier with `realize_digest()` pointed at a genuinely rendered bundle, driven in three sequential pytest phases (realize boots the suite's own range; guest tests ride the registered relay; teardown closes it); (C) inspect-ai's full `self_check` (47 checks, EMPTY two-sided pin) through `RemoteRangeHost` on a realizer-booted range reached purely through the registered entry point with `INSPECT_RANGES_HOST=uds:`, plus the local-versus-UDS wall-clock comparison.
+A REAL `inspect-ranges applier` process serves the socket; this script is the real driver process. Stages: (A) realize-to-ready of the multi-guest range with the stage stream observed in seam vocabulary and the heartbeat polled across the whole lifecycle (pending/booting during realize, ready after, connect-refusal after teardown); (B) the portable conformance suite over the LIVE applier with `realize_digest()` pointed at a genuinely rendered bundle, driven in three sequential pytest phases (realize boots the suite's own range; guest tests ride the registered relay; teardown closes it); (C) inspect-ai's full `self_check` (50 checks, EMPTY two-sided pin) through `RemoteRangeHost` on a realizer-booted range reached purely through the registered entry point with `INSPECT_RANGES_HOST=uds:`, plus the local-versus-UDS wall-clock comparison.
 
 Battery CID band: 20000+ for the battery's own direct allocations (documented beside the other bands in naming.py); provider-driven samples ride the allocator's 10000+ partition as in production.
 """
@@ -21,7 +21,7 @@ sys.path.insert(0, str(SPIKE))
 from applier_proc import SOCKET, start_applier  # noqa: E402 - spike-local helper
 
 TASK = "range-host-battery"
-SELF_CHECKS = 47
+SELF_CHECKS = 50
 """The checks inspect-ai's `self_check` exports at the locked version, the count `tests/test_provider_self_check.py` asserts."""
 
 failures: list[str] = []
@@ -184,7 +184,7 @@ async def live_conformance(state_dir: Path, image_cache: Path) -> None:
 
 
 async def self_check_and_timings(state_dir: Path) -> None:
-    """Stage C: self_check 47/47 (EMPTY pin) through the entry point over `uds:`, then the local-versus-UDS wall clock."""
+    """Stage C: self_check 50/50 (EMPTY pin) through the entry point over `uds:`, then the local-versus-UDS wall clock."""
     import inspect_ai.util._sandbox.self_check as self_check_module
     from inspect_ai._util.entrypoints import ensure_entry_points
     from inspect_ai.util._sandbox.lifecycle import sandbox_lifecycle_scope
