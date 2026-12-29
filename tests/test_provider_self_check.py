@@ -148,7 +148,8 @@ def attackbox_selfcheck(
         ),
     )
     with (
-        tempfile.TemporaryDirectory(prefix="ir") as temp_dir,
+        # AF_UNIX paths cap at 108 bytes: a short parent, whatever TMPDIR is
+        tempfile.TemporaryDirectory(prefix="ir", dir="/tmp") as temp_dir,
         pytest.MonkeyPatch.context() as monkeypatch,
     ):
         monkeypatch.setattr(tempfile, "tempdir", temp_dir)
