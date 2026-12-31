@@ -9,6 +9,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
@@ -146,11 +147,17 @@ def attackbox_selfcheck(
             ),
         ),
     )
-    handle = asyncio.run(provider.boot(attachment))
-    try:
-        yield AttackBoxSelfCheckFixture(handle.exec_endpoint, project)
-    finally:
-        asyncio.run(provider.teardown(project, handle.reclaim_token))
+    with (
+        # AF_UNIX paths cap at 108 bytes: a short parent, whatever TMPDIR is
+        tempfile.TemporaryDirectory(prefix="ir", dir="/tmp") as temp_dir,
+        pytest.MonkeyPatch.context() as monkeypatch,
+    ):
+        monkeypatch.setattr(tempfile, "tempdir", temp_dir)
+        handle = asyncio.run(provider.boot(attachment))
+        try:
+            yield AttackBoxSelfCheckFixture(handle.exec_endpoint, project)
+        finally:
+            asyncio.run(provider.teardown(project, handle.reclaim_token))
 
 
 def _run_attackbox_check(
